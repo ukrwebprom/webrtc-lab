@@ -1,0 +1,53 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { registerCalls } from '../../server/src/calls.js';
+
+test('call reservations, signaling isolation, decline, disconnect and timeout', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const users = new Map(['alice', 'bob', 'charlie'].map((id) => [id, { id, name: id }]));
+  const messages = [];
+  const io = { to: (id) => ({ emit: (event, data) => messages.push({ id, event, ...data }) }) };
+  const register = registerCalls(io, users);
+  const sockets = Object.fromEntries([...users.keys()].map((id) => {
+    const socket = new EventEmitter();
+    socket.id = id;
+    // Separate inbound events from server responses.
+    socket.receive = socket.emit.bind(socket);
+    socket.emit = (event, data) => messages.push({ id, event, ...data });
+    register(socket);
+    return [id, socket];
+  }));
+  const { alice, bob, charlie } = sockets;
+  alice.receive('call:start', null);
+  alice.receive('call:start', { callId: 'one', targetId: 'bob' });
+  assert.equal(messages.at(-1).event, 'call:incoming');
+  bob.receive('call:start', { callId: 'crossed', targetId: 'alice' });
+  assert.equal(messages.at(-1).reason, 'busy');
+  charlie.receive('call:start', { callId: 'third', targetId: 'bob' });
+  assert.equal(messages.at(-1).reason, 'busy');
+  const count = messages.length;
+  charlie.receive('call:hangup', { callId: 'one' });
+  charlie.receive('call:accept', { callId: 'one' });
+  charlie.receive('call:signal', { callId: 'one', candidate: { candidate: 'injected' } });
+  assert.equal(messages.length, count);
+  bob.receive('call:accept', { callId: 'one' });
+  assert.equal(messages.at(-1).id, 'alice');
+  alice.receive('call:signal', { callId: 'one', candidate: { candidate: 'early', sdpMid: '0' } });
+  assert.equal(messages.at(-1).candidate.candidate, 'early');
+  alice.receive('call:signal', { callId: 'one', description: { type: 'offer', sdp: 'offer' } });
+  assert.equal(messages.at(-1).id, 'bob');
+  bob.receive('call:signal', { callId: 'one', description: { type: 'answer', sdp: 'answer' } });
+  assert.equal(messages.at(-1).id, 'alice');
+  bob.receive('disconnect');
+  assert.equal(messages.at(-1).reason, 'peer-disconnected');
+  alice.receive('call:start', { callId: 'two', targetId: 'charlie' });
+  charlie.receive('call:decline', { callId: 'two' });
+  assert.equal(messages.at(-1).reason, 'declined');
+  alice.receive('call:start', { callId: 'three', targetId: 'charlie' });
+  t.mock.timers.tick(30001);
+  assert.equal(messages.at(-1).reason, 'timeout');
+  alice.receive('call:start', { callId: 'four', targetId: 'charlie' });
+  assert.equal(messages.at(-1).event, 'call:incoming');
+  alice.receive('call:hangup', { callId: 'four' });
+});

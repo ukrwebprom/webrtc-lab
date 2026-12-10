@@ -1,0 +1,18 @@
+[Unit]
+Description=WebRTC Lab
+After=network.target
+
+[Service]
+Type=simple
+User=webrtc-lab
+Group=webrtc-lab
+WorkingDirectory=/opt/webrtc-lab
+Environment=NODE_ENV=production
+Environment=PORT=3002
+Environment=HOST=127.0.0.1
+ExecStart=/usr/bin/node /opt/webrtc-lab/server/src/index.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,52 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #fff;
+  color: #111;
+  font-family: Arial, sans-serif;
+  line-height: 1.5;
+}
+
+main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 48px 24px;
+}
+
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 32px; }
+h2 { margin: 0 0 16px; font-size: 19px; }
+.status { display: inline-flex; align-items: center; gap: 8px; color: #60646c; font-size: 14px; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: #777; }
+.online { color: #237344; }
+.online .status-dot { background: #237344; }
+label { display: block; margin-bottom: 8px; font-weight: 600; }
+input, button { font: inherit; min-height: 46px; border-radius: 6px; }
+input { width: 100%; padding: 10px 12px; border: 1px solid #bfc3c9; background: #fff; color: inherit; }
+input:disabled { background: #f5f6f7; color: #60646c; }
+.actions { display: flex; gap: 12px; margin-top: 16px; }
+button { padding: 10px 20px; border: 1px solid #202124; background: #202124; color: #fff; cursor: pointer; }
+button.secondary { background: #fff; color: #202124; border-color: #bfc3c9; }
+button:disabled { opacity: 0.45; cursor: default; }
+:focus-visible { outline: 3px solid #3774ce; outline-offset: 3px; }
+p { color: #60646c; overflow-wrap: anywhere; }
+.connection-message { margin: 16px 0; }
+.error { color: #b42318; }
+section { margin-top: 32px; border-top: 1px solid #e2e4e7; padding-top: 24px; }
+.count { color: #60646c; font-weight: 400; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { padding: 12px 0; border-bottom: 1px solid #eee; overflow-wrap: anywhere; }
+.user-row { display: flex; align-items: center; gap: 16px; justify-content: space-between; }
+.user-row span { min-width: 0; }
+.user-row button { flex-shrink: 0; }
+section h2 { overflow-wrap: anywhere; }
+time { font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) {
+  main { padding: 24px 16px; }
+  .actions button { flex: 1; padding: 10px 12px; }
+}
+
+h1 {
+  margin: 0;
+  font-size: 32px;
+}

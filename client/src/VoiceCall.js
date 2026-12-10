@@ -1,0 +1,230 @@
+const reasons = {
+  busy: 'Пользователь уже участвует в звонке.',
+  unavailable: 'Пользователь недоступен.',
+  declined: 'Звонок отклонён.',
+  timeout: 'Время ожидания истекло.',
+  ended: 'Звонок завершён.',
+  'peer-disconnected': 'Собеседник отключился.',
+};
+
+export const idleCall = { status: 'Disconnected', peer: null, busy: false, incoming: false, muted: false, startedAt: null, message: '', playbackBlocked: false };
+
+// One controller per Socket.IO connection, independent of React renders.
+export class VoiceCall {
+  constructor(socket, audio, onChange) {
+    this.socket = socket;
+    this.audio = audio;
+    this.onChange = onChange;
+    this.state = { ...idleCall };
+    this.current = null;
+    this.handlers = {
+      'call:incoming': ({ callId, peer }) => {
+        if (this.current) {
+          socket.emit('call:decline', { callId });
+          return;
+        }
+        this.begin(callId, peer, true);
+      },
+      'call:accepted': ({ callId }) => {
+        const call = this.current;
+        if (call?.id === callId && !call.incoming && !call.accepted) {
+          call.accepted = true;
+          this.update({ status: 'Connecting' });
+          this.deadline(call, 45000);
+          this.offer(call).catch((error) => this.fail(call, error));
+        }
+      },
+      'call:signal': (data) => {
+        const call = this.current;
+        if (call?.id !== data.callId) return;
+        // Serialize SDP and ICE operations; early candidates wait for remote SDP.
+        call.signals = call.signals.then(() => this.signal(call, data))
+          .catch((error) => this.fail(call, error));
+      },
+      'call:ended': ({ callId, reason }) => {
+        if (this.current?.id === callId) this.finish(reasons[reason] || reasons.ended, false);
+      },
+      disconnect: () => this.finish('Соединение с сервером потеряно.', false),
+    };
+    for (const [event, handler] of Object.entries(this.handlers)) socket.on(event, handler);
+  }
+
+  update(patch) {
+    this.state = { ...this.state, ...patch };
+    this.onChange(this.state);
+  }
+
+  begin(id, peer, incoming) {
+    const call = { id, peer, incoming, candidates: [], signals: Promise.resolve() };
+    this.current = call;
+    this.update({ ...idleCall, peer, incoming, busy: true, status: 'Calling' });
+    this.deadline(call, 35000);
+    return call;
+  }
+
+  deadline(call, ms) {
+    clearTimeout(call.timer);
+    call.timer = setTimeout(() => {
+      if (this.current === call) this.finish('Не удалось установить звонок. Время ожидания истекло.');
+    }, ms);
+  }
+
+  start(peer) {
+    if (this.current || !this.socket.connected) return;
+    if (!globalThis.crypto?.randomUUID || !navigator.mediaDevices?.getUserMedia) {
+      this.update({ ...idleCall, peer, message: 'Для микрофона нужен HTTPS (или localhost) и браузер с WebRTC.' });
+      return;
+    }
+    const call = this.begin(crypto.randomUUID(), peer, false);
+    this.socket.emit('call:start', { callId: call.id, targetId: peer.id });
+  }
+
+  async accept() {
+    const call = this.current;
+    if (!call?.incoming || call.accepted) return;
+    call.accepted = true;
+    this.update({ status: 'Connecting', incoming: false });
+    this.deadline(call, 45000);
+    try {
+      if (!await this.prepare(call)) return;
+      this.socket.emit('call:accept', { callId: call.id });
+    } catch (error) { this.fail(call, error); }
+  }
+
+  decline() {
+    if (!this.current) return;
+    this.socket.emit('call:decline', { callId: this.current.id });
+    this.finish('Звонок отклонён.', false);
+  }
+
+  async prepare(call) {
+    if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === 'undefined') {
+      throw new Error('Для микрофона нужен браузер с WebRTC и HTTPS (или localhost).');
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: false,
+    });
+    // A user may hang up while the permission prompt is still open.
+    if (this.current !== call) {
+      stream.getTracks().forEach((track) => track.stop());
+      return false;
+    }
+    call.stream = stream;
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+    call.pc = pc;
+    stream.getTracks().forEach((track) => {
+      pc.addTrack(track, stream);
+      track.onended = () => {
+        if (this.current === call) this.finish('Микрофон отключён.');
+      };
+    });
+    pc.onicecandidate = ({ candidate }) => {
+      if (candidate && this.current === call) {
+        this.socket.emit('call:signal', { callId: call.id, candidate: candidate.toJSON() });
+      }
+    };
+    pc.ontrack = ({ streams, track }) => {
+      if (this.current !== call) return;
+      this.audio.srcObject = streams[0] || new MediaStream([track]);
+      this.play();
+    };
+    pc.onconnectionstatechange = () => {
+      if (this.current !== call) return;
+      if (pc.connectionState === 'connected') {
+        clearTimeout(call.timer);
+        clearTimeout(call.disconnectTimer);
+        this.update({ status: 'Connected', message: '', startedAt: this.state.startedAt || Date.now() });
+      } else if (pc.connectionState === 'disconnected') {
+        this.update({ status: 'Disconnected', message: 'Связь прервана. Ожидаем восстановления…' });
+        clearTimeout(call.disconnectTimer);
+        call.disconnectTimer = setTimeout(() => {
+          if (this.current === call) this.finish('Связь с собеседником потеряна.');
+        }, 10000);
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        this.finish('Не удалось установить или сохранить аудиосоединение.');
+      }
+    };
+    return true;
+  }
+
+  async offer(call) {
+    if (!await this.prepare(call)) return;
+    const offer = await call.pc.createOffer();
+    if (this.current !== call) return;
+    await call.pc.setLocalDescription(offer);
+    if (this.current === call) this.socket.emit('call:signal', { callId: call.id, description: call.pc.localDescription.toJSON() });
+  }
+
+  async signal(call, { description, candidate }) {
+    if (this.current !== call) return;
+    if (candidate) {
+      if (!call.pc?.remoteDescription) call.candidates.push(candidate);
+      else await call.pc.addIceCandidate(candidate);
+      return;
+    }
+    if (!description || !call.pc) return;
+    await call.pc.setRemoteDescription(description);
+    if (this.current !== call) return;
+    for (const queued of call.candidates.splice(0)) {
+      await call.pc.addIceCandidate(queued);
+      if (this.current !== call) return;
+    }
+    if (description.type === 'offer') {
+      const answer = await call.pc.createAnswer();
+      if (this.current !== call) return;
+      await call.pc.setLocalDescription(answer);
+      if (this.current === call) this.socket.emit('call:signal', { callId: call.id, description: call.pc.localDescription.toJSON() });
+    }
+  }
+
+  mute() {
+    if (!this.current?.stream) return;
+    const muted = !this.state.muted;
+    this.current.stream.getAudioTracks().forEach((track) => { track.enabled = !muted; });
+    this.update({ muted });
+  }
+
+  async play() {
+    const call = this.current;
+    try {
+      await this.audio.play();
+      if (this.current === call) this.update({ playbackBlocked: false });
+    } catch {
+      if (this.current === call && call) this.update({ playbackBlocked: true });
+    }
+  }
+
+  fail(call, error) {
+    if (this.current !== call) return;
+    const message = error.name === 'NotAllowedError' ? 'Доступ к микрофону запрещён. Разрешите его в настройках браузера.'
+      : error.name === 'NotFoundError' ? 'Микрофон не найден.'
+        : error.name === 'NotReadableError' ? 'Микрофон недоступен или занят другим приложением.'
+          : error.message || 'Не удалось установить звонок.';
+    this.finish(message);
+  }
+
+  finish(message = 'Звонок завершён.', notify = true) {
+    const call = this.current;
+    if (!call) return;
+    this.current = null;
+    if (notify && this.socket.connected) this.socket.emit('call:hangup', { callId: call.id });
+    clearTimeout(call.timer);
+    clearTimeout(call.disconnectTimer);
+    if (call.pc) {
+      call.pc.onicecandidate = null;
+      call.pc.ontrack = null;
+      call.pc.onconnectionstatechange = null;
+      call.pc.close();
+    }
+    call.stream?.getTracks().forEach((track) => { track.onended = null; track.stop(); });
+    this.audio.pause();
+    this.audio.srcObject = null;
+    this.update({ ...idleCall, peer: call.peer, message });
+  }
+
+  dispose() {
+    this.finish();
+    for (const [event, handler] of Object.entries(this.handlers)) this.socket.off(event, handler);
+  }
+}

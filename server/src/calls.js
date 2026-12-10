@@ -1,0 +1,71 @@
+// Call reservations are synchronous: even simultaneous requests cannot double-book a user.
+export function registerCalls(io, users) {
+  const calls = new Map();
+  const busy = new Map();
+
+  function end(call, reason) {
+    clearTimeout(call.timer);
+    calls.delete(call.id);
+    for (const id of [call.caller, call.callee]) {
+      busy.delete(id);
+      io.to(id).emit('call:ended', { callId: call.id, reason });
+    }
+  }
+
+  return (socket) => {
+    const on = (event, handler) => socket.on(event, (payload) => {
+      if (payload && typeof payload === 'object') handler(payload);
+    });
+    const ownCall = (callId) => {
+      const call = calls.get(callId);
+      return call && busy.get(socket.id) === callId ? call : null;
+    };
+    on('call:start', ({ callId, targetId }) => {
+      if (typeof callId !== 'string' || !callId || callId.length > 100) return;
+      const reject = (reason) => socket.emit('call:ended', { callId, reason });
+      if (busy.get(socket.id) === callId) return;
+      if (busy.has(socket.id)) return reject('busy');
+      if (calls.has(callId) || targetId === socket.id || !users.has(targetId)) return reject('unavailable');
+      if (busy.has(targetId)) return reject('busy');
+      const call = { id: callId, caller: socket.id, callee: targetId, phase: 'ringing' };
+      calls.set(callId, call);
+      busy.set(socket.id, callId);
+      busy.set(targetId, callId);
+      call.timer = setTimeout(() => end(call, 'timeout'), 30000);
+      io.to(targetId).emit('call:incoming', { callId, peer: users.get(socket.id) });
+    });
+    on('call:accept', ({ callId }) => {
+      const call = ownCall(callId);
+      if (!call || socket.id !== call.callee || call.phase !== 'ringing') return;
+      clearTimeout(call.timer);
+      call.phase = 'accepted';
+      io.to(call.caller).emit('call:accepted', { callId });
+    });
+    on('call:decline', ({ callId }) => {
+      const call = ownCall(callId);
+      if (call && socket.id === call.callee && call.phase === 'ringing') end(call, 'declined');
+    });
+    on('call:hangup', ({ callId }) => {
+      const call = ownCall(callId);
+      if (call) end(call, 'ended');
+    });
+    on('call:signal', ({ callId, description, candidate }) => {
+      const call = ownCall(callId);
+      if (!call || call.phase === 'ringing') return;
+      if (description) {
+        if (typeof description.sdp !== 'string' || description.sdp.length > 100000) return;
+        if (description.type === 'offer' && socket.id === call.caller && call.phase === 'accepted') {
+          call.phase = 'offered';
+        } else if (description.type === 'answer' && socket.id === call.callee && call.phase === 'offered') {
+          call.phase = 'answered';
+        } else return;
+      } else if (!candidate || typeof candidate.candidate !== 'string' || candidate.candidate.length > 4096) return;
+      const peerId = socket.id === call.caller ? call.callee : call.caller;
+      io.to(peerId).emit('call:signal', { callId, description, candidate });
+    });
+    socket.on('disconnect', () => {
+      const call = ownCall(busy.get(socket.id));
+      if (call) end(call, 'peer-disconnected');
+    });
+  };
+}

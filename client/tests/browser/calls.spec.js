@@ -1,0 +1,89 @@
+import { test, expect } from '@playwright/test';
+
+async function join(page, name) {
+  await page.goto('http://localhost:5174');
+  await page.getByLabel('Имя пользователя').fill(name);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(page.getByText('Online', { exact: true })).toBeVisible();
+}
+
+test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ browser }) => {
+  const context = await browser.newContext({ permissions: ['microphone'], viewport: { width: 390, height: 844 } });
+  await context.addInitScript(() => {
+    window.testPeers = [];
+    window.testStreams = [];
+    const NativePeer = window.RTCPeerConnection;
+    window.RTCPeerConnection = class extends NativePeer {
+      constructor(config) { super(config); window.testPeers.push(this); }
+    };
+    const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      const stream = await getUserMedia(constraints);
+      window.testStreams.push(stream);
+      return stream;
+    };
+  });
+  const alice = await context.newPage();
+  const bob = await context.newPage();
+  const charlie = await context.newPage();
+  const errors = [];
+  for (const page of [alice, bob, charlie]) page.on('pageerror', (error) => errors.push(error.message));
+  try {
+    await join(alice, 'Alice');
+    await join(bob, 'Bob');
+    await join(charlie, 'Charlie');
+    await expect(alice.getByRole('button', { name: 'Call Alice', exact: true })).toHaveCount(0);
+    await alice.getByRole('button', { name: 'Call Bob', exact: true }).click();
+    await expect(bob.getByRole('heading', { name: 'Входящий звонок: Alice' })).toBeVisible();
+    await charlie.getByRole('button', { name: 'Call Bob', exact: true }).click();
+    await expect(charlie.getByText('Пользователь уже участвует в звонке.')).toBeVisible();
+    await bob.getByRole('button', { name: 'Accept', exact: true }).click();
+    for (const page of [alice, bob]) {
+      await expect(page.getByText('Connected', { exact: true })).toBeVisible({ timeout: 20000 });
+      await expect.poll(() => page.evaluate(async () => {
+        const stats = await window.testPeers.at(-1).getStats();
+        return [...stats.values()].some((stat) => stat.type === 'inbound-rtp' && stat.kind === 'audio' && stat.bytesReceived > 0);
+      })).toBe(true);
+      await expect(page.locator('time')).not.toHaveText('00:00');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    await alice.getByRole('button', { name: 'Mute', exact: true }).click();
+    expect(await alice.evaluate(() => window.testStreams.at(-1).getAudioTracks()[0].enabled)).toBe(false);
+    await alice.getByRole('button', { name: 'Unmute', exact: true }).click();
+    expect(await alice.evaluate(() => window.testStreams.at(-1).getAudioTracks()[0].enabled)).toBe(true);
+    await alice.getByRole('button', { name: 'Hang up', exact: true }).click();
+    for (const page of [alice, bob]) {
+      await expect(page.getByText('Disconnected', { exact: true })).toBeVisible();
+      expect(await page.evaluate(() => window.testStreams.every((stream) => stream.getTracks().every((track) => track.readyState === 'ended')))).toBe(true);
+      expect(await page.evaluate(() => window.testPeers.every((pc) => pc.connectionState === 'closed'))).toBe(true);
+    }
+    await alice.getByRole('button', { name: 'Call Bob', exact: true }).click();
+    await bob.getByRole('button', { name: 'Decline', exact: true }).click();
+    await expect(alice.getByText('Звонок отклонён.')).toBeVisible();
+    await bob.getByRole('button', { name: 'Call Alice', exact: true }).click();
+    await alice.getByRole('button', { name: 'Accept', exact: true }).click();
+    await expect(bob.getByText('Connected', { exact: true })).toBeVisible({ timeout: 20000 });
+    await bob.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await expect(alice.getByText('Собеседник отключился.')).toBeVisible();
+    expect(await alice.evaluate(() => window.testStreams.at(-1).getTracks()[0].readyState)).toBe('ended');
+    expect(errors).toEqual([]);
+  } finally { await context.close(); }
+});
+
+test('microphone permission denial ends the call for both clients', async ({ browser }) => {
+  const context = await browser.newContext({ permissions: ['microphone'] });
+  const alice = await context.newPage();
+  const bob = await context.newPage();
+  await bob.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
+  });
+  try {
+    await join(alice, 'Alice');
+    await join(bob, 'Bob');
+    await alice.getByRole('button', { name: 'Call Bob', exact: true }).click();
+    await bob.getByRole('button', { name: 'Accept', exact: true }).click();
+    await expect(bob.getByText(/Доступ к микрофону запрещён/)).toBeVisible();
+    await expect(alice.getByText('Disconnected', { exact: true })).toBeVisible();
+    await expect(alice.getByRole('button', { name: 'Call Bob', exact: true })).toBeEnabled();
+  } finally { await context.close(); }
+});
