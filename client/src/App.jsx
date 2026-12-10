@@ -4,6 +4,16 @@ import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
+import Avatar from '@mui/material/Avatar';
+import IconButton from '@mui/material/IconButton';
+import Menu from '@mui/material/Menu';
+import MenuItem from '@mui/material/MenuItem';
+import Divider from '@mui/material/Divider';
+import Dialog from '@mui/material/Dialog';
+import DialogTitle from '@mui/material/DialogTitle';
+import DialogContent from '@mui/material/DialogContent';
+import DialogActions from '@mui/material/DialogActions';
+import Button from '@mui/material/Button';
 import { VoiceCall, idleCall } from './VoiceCall.js';
 
 export default function App() {
@@ -12,15 +22,47 @@ export default function App() {
   const audioRef = useRef(null);
   const [call, setCall] = useState(idleCall);
   const [elapsed, setElapsed] = useState(0);
-  const [name, setName] = useState('');
+  const [user, setUser] = useState(undefined);
+  const [clientId, setClientId] = useState('');
+  const googleButton = useRef(null);
   const [active, setActive] = useState(false);
   const [online, setOnline] = useState(false);
   const [users, setUsers] = useState([]);
   const [error, setError] = useState('');
+  const [menuAnchor, setMenuAnchor] = useState(null);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   useEffect(() => {
+    Promise.all([fetch('/api/auth/session').then(r => r.json()), fetch('/api/auth/config').then(r => r.json())])
+      .then(([session, config]) => { setUser(session.user); setClientId(config.clientId); })
+      .catch(() => { setUser(null); setError('Не удалось связаться с сервером.'); });
+  }, []);
+
+  useEffect(() => {
+    if (user !== null || !clientId) return;
+    let cancelled = false;
+    const init = () => {
+      if (cancelled || !window.google?.accounts?.id || !googleButton.current) return;
+      window.google.accounts.id.initialize({ client_id: clientId, callback: async ({ credential }) => {
+        try {
+          const response = await fetch('/api/auth/google', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential }) });
+          if (!response.ok) throw new Error();
+          setUser((await response.json()).user); setError('');
+        } catch { setError('Не удалось войти через Google.'); }
+      } });
+      window.google.accounts.id.renderButton(googleButton.current, { theme: 'outline', size: 'large', text: 'signin_with' });
+    };
+    if (window.google?.accounts?.id) init();
+    else { const script = document.createElement('script'); script.src = 'https://accounts.google.com/gsi/client'; script.async = true; script.onload = init; script.onerror = () => setError('Не удалось загрузить Google Sign-In.'); document.head.appendChild(script); }
+    return () => { cancelled = true; };
+  }, [user, clientId]);
+
+  useEffect(() => {
+    if (!user) return;
     const socket = io({ autoConnect: false });
     socketRef.current = socket;
+    setActive(true);
+    socket.connect();
     const voice = new VoiceCall(socket, audioRef.current, setCall);
     voiceRef.current = voice;
     socket.on('connect', () => {
@@ -52,7 +94,7 @@ export default function App() {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     if (!call.startedAt) {
@@ -65,28 +107,16 @@ export default function App() {
     return () => clearInterval(timer);
   }, [call.startedAt]);
 
-  function connect(event) {
-    event.preventDefault();
-    const trimmedName = name.trim();
-    if (!trimmedName || trimmedName.length > 40) {
-      setError('Введите имя длиной от 1 до 40 символов.');
-      return;
-    }
-    setName(trimmedName);
-    setError('');
-    setActive(true);
-    socketRef.current.auth = { name: trimmedName };
-    socketRef.current.connect();
+  async function logout() {
+    try {
+      const response = await fetch('/api/auth/logout', { method: 'POST' });
+      if (!response.ok) throw new Error();
+      setMenuAnchor(null); setUser(null); setActive(false); setOnline(false); setUsers([]); setCall(idleCall); setError('');
+    } catch { setError('Не удалось выйти из аккаунта.'); }
   }
 
-  function disconnect() {
-    voiceRef.current.finish('Вы отключились от сервера.', false);
-    socketRef.current.disconnect();
-    setActive(false);
-    setOnline(false);
-    setUsers([]);
-    setError('');
-  }
+  if (user === undefined) return <main>Загрузка…</main>;
+  if (!user) return <main className="login"><h1>Connect</h1><div ref={googleButton} />{!clientId && <p>Google Client ID не настроен.</p>}{error && <p role="alert">{error}</p>}</main>;
 
   return (
     <>
@@ -96,28 +126,44 @@ export default function App() {
           <Typography component="h1" sx={{ fontSize: 18, fontWeight: 600, fontFamily: 'inherit' }}>
             Connect
           </Typography>
-          <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, fontSize: 14,
-            color: online ? '#237344' : '#60646c' }}>
-            <Box component="span" aria-hidden="true"
-              sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: online ? '#237344' : '#777' }} />
-            {online ? 'Online' : 'Offline'}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+            <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, fontSize: 14,
+              color: online ? '#237344' : '#60646c' }}>
+              <Box component="span" aria-hidden="true"
+                sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: online ? '#237344' : '#777' }} />
+              {online ? 'Online' : 'Offline'}
+            </Box>
+            <IconButton aria-label="Account menu" aria-controls={menuAnchor ? 'account-menu' : undefined}
+              aria-haspopup="menu" aria-expanded={Boolean(menuAnchor)} onClick={(event) => setMenuAnchor(event.currentTarget)}
+              sx={{ padding: '3px', minHeight: 0, border: 0, background: 'transparent', '&:hover': { background: '#f1f3f4' } }}>
+              <Avatar src={user.avatarUrl || undefined} alt={user.name} slotProps={{ img: { referrerPolicy: 'no-referrer' } }}
+                sx={{ width: 36, height: 36, fontSize: 16 }}>{user.name?.charAt(0)}</Avatar>
+            </IconButton>
+            <Menu id="account-menu" anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}
+              anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+              slotProps={{ paper: { sx: { minWidth: 220, mt: 1 } } }}>
+              <Box sx={{ px: 2, py: 1, color: '#60646c', fontSize: 14 }}>
+                Connect ID<br /><Box component="span" sx={{ color: '#202124', fontWeight: 600, fontSize: 16 }}>{user.connectId.slice(0, 4)} {user.connectId.slice(4)}</Box>
+              </Box>
+              <Divider />
+              <MenuItem onClick={() => { setMenuAnchor(null); setProfileOpen(true); }}>My profile</MenuItem>
+              <MenuItem onClick={logout}>Sign out</MenuItem>
+            </Menu>
           </Box>
         </Toolbar>
       </AppBar>
+      <Dialog open={profileOpen} onClose={() => setProfileOpen(false)} aria-labelledby="profile-title" fullWidth maxWidth="xs">
+        <DialogTitle id="profile-title">My profile</DialogTitle>
+        <DialogContent>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, pt: 1 }}>
+            <Avatar src={user.avatarUrl || undefined} alt={user.name} slotProps={{ img: { referrerPolicy: 'no-referrer' } }} sx={{ width: 48, height: 48 }}>{user.name?.charAt(0)}</Avatar>
+            <Box><strong>{user.name}</strong><Box sx={{ color: '#60646c', fontSize: 14 }}>Connect ID: {user.connectId.slice(0, 4)} {user.connectId.slice(4)}</Box></Box>
+          </Box>
+        </DialogContent>
+        <DialogActions><Button onClick={() => setProfileOpen(false)}>Close</Button></DialogActions>
+      </Dialog>
       <main>
-        <form onSubmit={connect}>
-          <label htmlFor="username">Имя пользователя</label>
-          <input id="username" value={name} onChange={(event) => setName(event.target.value)}
-            placeholder="Введите имя" autoComplete="nickname" maxLength={40}
-            required disabled={active} />
-          <div className="actions">
-            <button type="submit" disabled={active || !name.trim()}>Connect</button>
-            <button type="button" className="secondary" onClick={disconnect} disabled={!active}>Disconnect</button>
-          </div>
-        </form>
-        <p className="connection-message" role="status">
-          {online ? `Вы подключены как ${name}.` : active ? 'Подключаемся к серверу…' : 'Введите имя и нажмите Connect.'}
-        </p>
+        <p className="connection-message" role="status">{online ? 'Вы подключены.' : active ? 'Подключаемся к серверу…' : 'Соединение закрыто.'}</p>
         {error && <p className="error" role="alert">{error}</p>}
         <audio ref={audioRef} autoPlay playsInline />
         {call.peer && (

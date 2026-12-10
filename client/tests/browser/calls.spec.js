@@ -1,15 +1,18 @@
 import { test, expect } from '@playwright/test';
 
-async function join(page, name) {
+async function join(page) {
   await page.goto('http://localhost:5174');
-  await page.getByLabel('Имя пользователя').fill(name);
-  await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await expect(page.getByText('Online', { exact: true })).toBeVisible();
+}
+async function userContext(browser, id, second = false) {
+  const context = await browser.newContext({ permissions: ['microphone'], viewport: { width: 390, height: 844 } });
+  await context.addCookies([{ name: 'connect_session', value: second ? String(id).repeat(63) + 'a' : String(id).repeat(64), url: 'http://localhost:5174', httpOnly: true, sameSite: 'Lax' }]);
+  return context;
 }
 
 test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ browser }) => {
-  const context = await browser.newContext({ permissions: ['microphone'], viewport: { width: 390, height: 844 } });
-  await context.addInitScript(() => {
+  const contexts = await Promise.all([1, 2, 3].map(id => userContext(browser, id)));
+  for (const context of contexts) await context.addInitScript(() => {
     window.testPeers = [];
     window.testStreams = [];
     const NativePeer = window.RTCPeerConnection;
@@ -23,9 +26,7 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
       return stream;
     };
   });
-  const alice = await context.newPage();
-  const bob = await context.newPage();
-  const charlie = await context.newPage();
+  const [alice, bob, charlie] = await Promise.all(contexts.map(context => context.newPage()));
   const errors = [];
   for (const page of [alice, bob, charlie]) page.on('pageerror', (error) => errors.push(error.message));
   try {
@@ -63,17 +64,23 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     await bob.getByRole('button', { name: 'Call Alice', exact: true }).click();
     await alice.getByRole('button', { name: 'Accept', exact: true }).click();
     await expect(bob.getByText('Connected', { exact: true })).toBeVisible({ timeout: 20000 });
-    await bob.getByRole('button', { name: 'Disconnect', exact: true }).click();
-    await expect(alice.getByText('Собеседник отключился.')).toBeVisible();
+    await bob.getByRole('button', { name: 'Account menu' }).click();
+    await expect(bob.getByRole('menu').getByText('1000 0002')).toBeVisible();
+    await bob.getByRole('menuitem', { name: 'My profile' }).click();
+    await expect(bob.getByRole('dialog', { name: 'My profile' }).getByText('Bob')).toBeVisible();
+    await bob.getByRole('button', { name: 'Close' }).click();
+    await bob.getByRole('button', { name: 'Account menu' }).click();
+    await bob.getByRole('menuitem', { name: 'Sign out' }).click();
+    await expect(bob.getByRole('heading', { name: 'Connect' })).toBeVisible();
+    await expect(alice.getByText('Disconnected', { exact: true })).toBeVisible();
     expect(await alice.evaluate(() => window.testStreams.at(-1).getTracks()[0].readyState)).toBe('ended');
     expect(errors).toEqual([]);
-  } finally { await context.close(); }
+  } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
 test('microphone permission denial ends the call for both clients', async ({ browser }) => {
-  const context = await browser.newContext({ permissions: ['microphone'] });
-  const alice = await context.newPage();
-  const bob = await context.newPage();
+  const contexts = await Promise.all([1, 2].map(id => userContext(browser, id, true)));
+  const [alice, bob] = await Promise.all(contexts.map(context => context.newPage()));
   await bob.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
   });
@@ -85,5 +92,5 @@ test('microphone permission denial ends the call for both clients', async ({ bro
     await expect(bob.getByText(/Доступ к микрофону запрещён/)).toBeVisible();
     await expect(alice.getByText('Disconnected', { exact: true })).toBeVisible();
     await expect(alice.getByRole('button', { name: 'Call Bob', exact: true })).toBeEnabled();
-  } finally { await context.close(); }
+  } finally { await Promise.all(contexts.map(context => context.close())); }
 });

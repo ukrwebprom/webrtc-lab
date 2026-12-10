@@ -9,7 +9,7 @@ test('production serves assets, API and Socket.IO on one port', { timeout: 15000
   const server = spawn(process.execPath, [fileURLToPath(new URL('../../../server/src/index.js', import.meta.url))], {
     // Deliberately use a different working directory to verify static paths.
     cwd: new URL('../../', import.meta.url),
-    env: { ...process.env, NODE_ENV: 'production', PORT: '3104', HOST: '127.0.0.1' },
+    env: { ...process.env, NODE_ENV: 'production', PORT: '3104', HOST: '127.0.0.1', SQLITE_PATH: ':memory:' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const clients = [];
@@ -36,19 +36,12 @@ test('production serves assets, API and Socket.IO on one port', { timeout: 15000
     assert.equal((await fetch(base + '/api/missing')).status, 404);
     assert.equal((await fetch(base + '/assets/missing.js')).status, 404);
     for (const transport of ['polling', 'websocket']) {
-      const socket = io(base, { autoConnect: false, auth: { name: transport }, transports: [transport], reconnection: false });
+      const socket = io(base, { transports: [transport], reconnection: false });
       clients.push(socket);
-      const connected = once(socket, 'connect');
-      socket.connect();
-      await connected;
-      assert.equal(socket.io.engine.transport.name, transport);
+      const [error] = await once(socket, 'connect_error');
+      assert.equal(error.message, 'Unauthorized');
     }
-    const incoming = once(clients[1], 'call:incoming');
-    clients[0].emit('call:start', { callId: 'production-smoke', targetId: clients[1].id });
-    assert.equal((await incoming)[0].peer.id, clients[0].id);
-    const declined = once(clients[0], 'call:ended');
-    clients[1].emit('call:decline', { callId: 'production-smoke' });
-    assert.equal((await declined)[0].reason, 'declined');
+
   } finally {
     clients.forEach((socket) => socket.disconnect());
     if (server.exitCode === null && server.signalCode === null) {

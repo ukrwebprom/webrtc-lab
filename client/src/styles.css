@@ -40,3 +40,5 @@ time { font-variant-numeric: tabular-nums; }
   main { padding: 24px 16px; }
   .actions button { flex: 1; padding: 10px 12px; }
 }
+
+.login { display: grid; justify-content: center; gap: 1rem; padding-top: 12vh; }

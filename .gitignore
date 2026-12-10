@@ -5,3 +5,10 @@ dist/
 *.log
 test-results/
 playwright-report/
+
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*

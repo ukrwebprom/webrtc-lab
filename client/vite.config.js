@@ -9,7 +9,7 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      '/api': serverTarget,
+      '/api': { target: serverTarget, changeOrigin: false },
       '/socket.io': {
         target: serverTarget,
         ws: true,

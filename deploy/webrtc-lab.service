@@ -10,6 +10,7 @@ WorkingDirectory=/opt/webrtc-lab
 Environment=NODE_ENV=production
 Environment=PORT=3002
 Environment=HOST=127.0.0.1
+EnvironmentFile=/etc/webrtc-lab.env
 ExecStart=/usr/bin/node /opt/webrtc-lab/server/src/index.js
 Restart=on-failure
 RestartSec=5

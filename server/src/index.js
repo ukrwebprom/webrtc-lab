@@ -4,6 +4,12 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
 import { registerCalls } from './calls.js';
+import { createAuth } from './auth.js';
+
+// Load the repository's local settings regardless of the launch directory.
+// Existing environment variables take precedence; production uses systemd's EnvironmentFile.
+const localEnv = fileURLToPath(new URL('../../.env', import.meta.url));
+if (process.env.NODE_ENV !== 'production' && existsSync(localEnv)) process.loadEnvFile(localEnv);
 
 const app = express();
 const server = createServer(app);
@@ -11,39 +17,43 @@ const io = new Server(server);
 const port = process.env.PORT || 3002;
 const host = process.env.HOST || '0.0.0.0';
 const clientDist = fileURLToPath(new URL('../../client/dist/', import.meta.url));
-if (process.env.NODE_ENV === 'production' && !existsSync(new URL('../../client/dist/index.html', import.meta.url))) {
-  throw new Error('Client build is missing. Run: npm --prefix client run build');
-}
+if (process.env.NODE_ENV === 'production' && !existsSync(new URL('../../client/dist/index.html', import.meta.url))) throw new Error('Client build is missing. Run: npm --prefix client run build');
+const auth = createAuth({ dbPath: process.env.SQLITE_PATH || 'connect.sqlite', clientId: process.env.GOOGLE_CLIENT_ID, secure: process.env.NODE_ENV === 'production' });
 const users = new Map();
 const registerCallHandlers = registerCalls(io, users);
-
-io.use((socket, next) => {
-  const name = socket.handshake.auth?.name;
-  if (typeof name !== 'string' || !name.trim() || name.trim().length > 40) {
-    return next(new Error('Введите имя длиной от 1 до 40 символов.'));
-  }
-  socket.data.name = name.trim();
+app.use(express.json({ limit: '24kb' }));
+// Reject cross-origin state-changing requests; same-origin fetch supplies this header.
+app.use('/api/auth', (req, res, next) => {
+  if (req.method !== 'GET' && req.get('origin') !== `${req.get('x-forwarded-proto') || req.protocol}://${req.get('host')}`) return res.sendStatus(403);
   next();
 });
-
+app.get('/api/auth/config', (req, res) => res.json({ clientId: process.env.GOOGLE_CLIENT_ID || '' }));
+app.get('/api/auth/session', (req, res) => res.json({ user: auth.session(req)?.user || null }));
+app.post('/api/auth/google', (req, res, next) => auth.login(req, res).catch(next));
+app.post('/api/auth/logout', (req, res) => {
+  const current = auth.logout(req, res);
+  if (current) for (const socket of io.sockets.sockets.values()) if (socket.data.sessionHash === current.tokenHash) socket.disconnect(true);
+});
+io.use((socket, next) => {
+  const current = auth.session(socket.request);
+  if (!current) return next(new Error('Unauthorized'));
+  socket.data.user = current.user;
+  socket.data.sessionHash = current.tokenHash;
+  socket.data.expiresAt = current.expiresAt;
+  next();
+});
 io.on('connection', (socket) => {
-  users.set(socket.id, { id: socket.id, name: socket.data.name });
+  const expiryTimer = setInterval(() => { if (!auth.session(socket.request)) socket.disconnect(true); }, 60000);
+  expiryTimer.unref();
+  users.set(socket.id, { id: socket.id, name: socket.data.user.name });
   io.emit('users:update', [...users.values()]);
-  registerCallHandlers(socket);
-  socket.on('disconnect', () => {
-    users.delete(socket.id);
-    io.emit('users:update', [...users.values()]);
+  socket.use((packet, next) => {
+    if (!auth.session(socket.request)) { socket.disconnect(true); return; }
+    next();
   });
+  registerCallHandlers(socket);
+  socket.on('disconnect', () => { clearInterval(expiryTimer); users.delete(socket.id); io.emit('users:update', [...users.values()]); });
 });
-
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok' });
-});
-
-// Absolute path also works when started by systemd or from another directory.
-// Socket.IO handles /socket.io on this same HTTP server.
+app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 app.use(express.static(clientDist));
-
-server.listen(port, host, () => {
-  console.log(`WebRTC Lab server: http://localhost:${port}`);
-});
+server.listen(port, host, () => console.log(`WebRTC Lab server: http://localhost:${port}`));

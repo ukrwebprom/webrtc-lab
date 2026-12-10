@@ -13,7 +13,7 @@ export default defineConfig({
     },
   },
   webServer: [
-    { command: 'node ../server/src/index.js', url: 'http://localhost:3103/api/health', env: { PORT: '3103' } },
+    { command: 'node tests/browser-server.js', url: 'http://localhost:3103/api/health', env: { PORT: '3103' } },
     { command: 'npm run dev -- --port 5174 --bypass-lock', url: 'http://localhost:5174', env: { API_PROXY_TARGET: 'http://localhost:3103' } },
   ],
 });
