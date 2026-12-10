@@ -14,12 +14,7 @@ main {
   padding: 48px 24px;
 }
 
-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 32px; }
 h2 { margin: 0 0 16px; font-size: 19px; }
-.status { display: inline-flex; align-items: center; gap: 8px; color: #60646c; font-size: 14px; }
-.status-dot { width: 8px; height: 8px; border-radius: 50%; background: #777; }
-.online { color: #237344; }
-.online .status-dot { background: #237344; }
 label { display: block; margin-bottom: 8px; font-weight: 600; }
 input, button { font: inherit; min-height: 46px; border-radius: 6px; }
 input { width: 100%; padding: 10px 12px; border: 1px solid #bfc3c9; background: #fff; color: inherit; }
@@ -44,9 +39,4 @@ time { font-variant-numeric: tabular-nums; }
 @media (max-width: 480px) {
   main { padding: 24px 16px; }
   .actions button { flex: 1; padding: 10px 12px; }
-}
-
-h1 {
-  margin: 0;
-  font-size: 32px;
 }
