@@ -4,7 +4,7 @@ import { unlinkSync } from 'node:fs';
 const path = new URL('../test-browser.sqlite', import.meta.url).pathname.replace(/^\/(?:([A-Za-z]:))/, '$1');
 for (const suffix of ['', '-wal', '-shm']) { try { unlinkSync(path + suffix); } catch (error) { if (error.code !== 'ENOENT') throw error; } }
 const auth = createAuth({ dbPath: path, clientId: 'browser-test' });
-for (const [index, name] of ['Alice', 'Bob', 'Charlie'].entries()) {
+for (const [index, name] of ['Alice', 'Bob', 'Charlie', 'Dana', 'Evan'].entries()) {
   const id = index + 1;
   const token = String(id).repeat(64);
   auth.db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, `test-${id}`, 10000000 + id, `${id}@example.test`, name, '', new Date().toISOString(), new Date().toISOString());

@@ -10,6 +10,23 @@ async function userContext(browser, id, second = false) {
   return context;
 }
 
+async function addContact(page, id) {
+  await page.getByRole('button', { name: 'Add contact', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add contact' });
+  await dialog.getByLabel('Connect ID').fill(id);
+  await dialog.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(dialog.getByText(id, { exact: true })).toBeVisible();
+  if (await dialog.getByRole('button', { name: 'Add', exact: true }).isEnabled()) {
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  } else await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).not.toBeVisible();
+}
+
+async function callContact(page, name) {
+  await page.getByRole('button', { name: `${name}, Online`, exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Call', exact: true }).click();
+}
+
 test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ browser }) => {
   const contexts = await Promise.all([1, 2, 3].map(id => userContext(browser, id)));
   for (const context of contexts) await context.addInitScript(() => {
@@ -33,10 +50,13 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     await join(alice, 'Alice');
     await join(bob, 'Bob');
     await join(charlie, 'Charlie');
+    await addContact(alice, '10000002');
+    await addContact(bob, '10000001');
+    await addContact(charlie, '10000002');
     await expect(alice.getByRole('button', { name: 'Call Alice', exact: true })).toHaveCount(0);
-    await alice.getByRole('button', { name: 'Call Bob', exact: true }).click();
+    await callContact(alice, 'Bob');
     await expect(bob.getByRole('heading', { name: 'Входящий звонок: Alice' })).toBeVisible();
-    await charlie.getByRole('button', { name: 'Call Bob', exact: true }).click();
+    await callContact(charlie, 'Bob');
     await expect(charlie.getByText('Пользователь уже участвует в звонке.')).toBeVisible();
     await bob.getByRole('button', { name: 'Accept', exact: true }).click();
     for (const page of [alice, bob]) {
@@ -58,10 +78,10 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
       expect(await page.evaluate(() => window.testStreams.every((stream) => stream.getTracks().every((track) => track.readyState === 'ended')))).toBe(true);
       expect(await page.evaluate(() => window.testPeers.every((pc) => pc.connectionState === 'closed'))).toBe(true);
     }
-    await alice.getByRole('button', { name: 'Call Bob', exact: true }).click();
+    await callContact(alice, 'Bob');
     await bob.getByRole('button', { name: 'Decline', exact: true }).click();
     await expect(alice.getByText('Звонок отклонён.')).toBeVisible();
-    await bob.getByRole('button', { name: 'Call Alice', exact: true }).click();
+    await callContact(bob, 'Alice');
     await alice.getByRole('button', { name: 'Accept', exact: true }).click();
     await expect(bob.getByText('Connected', { exact: true })).toBeVisible({ timeout: 20000 });
     await bob.getByRole('button', { name: 'Account menu' }).click();
@@ -87,10 +107,11 @@ test('microphone permission denial ends the call for both clients', async ({ bro
   try {
     await join(alice, 'Alice');
     await join(bob, 'Bob');
-    await alice.getByRole('button', { name: 'Call Bob', exact: true }).click();
+    await addContact(alice, '10000002');
+    await callContact(alice, 'Bob');
     await bob.getByRole('button', { name: 'Accept', exact: true }).click();
     await expect(bob.getByText(/Доступ к микрофону запрещён/)).toBeVisible();
     await expect(alice.getByText('Disconnected', { exact: true })).toBeVisible();
-    await expect(alice.getByRole('button', { name: 'Call Bob', exact: true })).toBeEnabled();
+    await expect(alice.getByRole('button', { name: 'Bob, Online', exact: true })).toBeEnabled();
   } finally { await Promise.all(contexts.map(context => context.close())); }
 });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
+import { apiFetch, socketUrl } from './network.js';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Toolbar from '@mui/material/Toolbar';
@@ -14,6 +15,8 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import Button from '@mui/material/Button';
+import SvgIcon from '@mui/material/SvgIcon';
+import { AddContactDialog, ContactDesktop } from './Contacts.jsx';
 import { VoiceCall, idleCall } from './VoiceCall.js';
 
 export default function App() {
@@ -25,15 +28,15 @@ export default function App() {
   const [user, setUser] = useState(undefined);
   const [clientId, setClientId] = useState('');
   const googleButton = useRef(null);
-  const [active, setActive] = useState(false);
   const [online, setOnline] = useState(false);
-  const [users, setUsers] = useState([]);
+  const [contacts, setContacts] = useState([]);
+  const [addContactOpen, setAddContactOpen] = useState(false);
   const [error, setError] = useState('');
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [profileOpen, setProfileOpen] = useState(false);
 
   useEffect(() => {
-    Promise.all([fetch('/api/auth/session').then(r => r.json()), fetch('/api/auth/config').then(r => r.json())])
+    Promise.all([apiFetch('/api/auth/session').then(r => r.json()), apiFetch('/api/auth/config').then(r => r.json())])
       .then(([session, config]) => { setUser(session.user); setClientId(config.clientId); })
       .catch(() => { setUser(null); setError('Не удалось связаться с сервером.'); });
   }, []);
@@ -45,7 +48,7 @@ export default function App() {
       if (cancelled || !window.google?.accounts?.id || !googleButton.current) return;
       window.google.accounts.id.initialize({ client_id: clientId, callback: async ({ credential }) => {
         try {
-          const response = await fetch('/api/auth/google', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential }) });
+          const response = await apiFetch('/api/auth/google', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential }) });
           if (!response.ok) throw new Error();
           setUser((await response.json()).user); setError('');
         } catch { setError('Не удалось войти через Google.'); }
@@ -59,34 +62,29 @@ export default function App() {
 
   useEffect(() => {
     if (!user) return;
-    const socket = io({ autoConnect: false });
+    const socket = io(socketUrl, { autoConnect: false, withCredentials: true });
     socketRef.current = socket;
-    setActive(true);
-    socket.connect();
     const voice = new VoiceCall(socket, audioRef.current, setCall);
     voiceRef.current = voice;
     socket.on('connect', () => {
       setOnline(true);
       setError('');
     });
-    socket.on('users:update', (list) => {
-      setUsers(list.filter((user) => user.id !== socket.id));
-    });
+    socket.on('contacts:update', setContacts);
     socket.on('disconnect', () => {
       setOnline(false);
-      setUsers([]);
-      if (!socket.active) setActive(false);
+      setContacts((list) => list.map((contact) => ({ ...contact, online: false, socketId: null })));
     });
     socket.on('connect_error', (err) => {
       setOnline(false);
-      setUsers([]);
+      setContacts((list) => list.map((contact) => ({ ...contact, online: false, socketId: null })));
       if (socket.active) {
         setError('Сервер недоступен. Повторяем подключение…');
       } else {
-        setActive(false);
         setError(err.message);
       }
     });
+    socket.connect();
     return () => {
       voice.dispose();
       voiceRef.current = null;
@@ -109,9 +107,9 @@ export default function App() {
 
   async function logout() {
     try {
-      const response = await fetch('/api/auth/logout', { method: 'POST' });
+      const response = await apiFetch('/api/auth/logout', { method: 'POST' });
       if (!response.ok) throw new Error();
-      setMenuAnchor(null); setUser(null); setActive(false); setOnline(false); setUsers([]); setCall(idleCall); setError('');
+      setMenuAnchor(null); setProfileOpen(false); setAddContactOpen(false); setUser(null); setOnline(false); setContacts([]); setCall(idleCall); setError('');
     } catch { setError('Не удалось выйти из аккаунта.'); }
   }
 
@@ -127,6 +125,9 @@ export default function App() {
             Connect
           </Typography>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+            <IconButton aria-label="Add contact" title="Add contact" onClick={() => setAddContactOpen(true)} disabled={!online}>
+              <SvgIcon><path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" /></SvgIcon>
+            </IconButton>
             <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, fontSize: 14,
               color: online ? '#237344' : '#60646c' }}>
               <Box component="span" aria-hidden="true"
@@ -152,6 +153,7 @@ export default function App() {
           </Box>
         </Toolbar>
       </AppBar>
+      {addContactOpen && <AddContactDialog onClose={() => setAddContactOpen(false)} contacts={contacts} />}
       <Dialog open={profileOpen} onClose={() => setProfileOpen(false)} aria-labelledby="profile-title" fullWidth maxWidth="xs">
         <DialogTitle id="profile-title">My profile</DialogTitle>
         <DialogContent>
@@ -162,12 +164,13 @@ export default function App() {
         </DialogContent>
         <DialogActions><Button onClick={() => setProfileOpen(false)}>Close</Button></DialogActions>
       </Dialog>
-      <main>
-        <p className="connection-message" role="status">{online ? 'Вы подключены.' : active ? 'Подключаемся к серверу…' : 'Соединение закрыто.'}</p>
+      <main className="desktop">
         {error && <p className="error" role="alert">{error}</p>}
         <audio ref={audioRef} autoPlay playsInline />
+        <ContactDesktop contacts={contacts} online={online} callBusy={call.busy}
+          onCall={(peer) => voiceRef.current?.start(peer)} onError={setError} />
         {call.peer && (
-          <section aria-labelledby="call-heading">
+          <section className="call-panel" aria-labelledby="call-heading">
             <h2 id="call-heading">{call.incoming ? 'Входящий звонок' : 'Звонок'}: {call.peer.name}</h2>
             <p role="status">{call.status}</p>
             {call.startedAt && <p>Длительность: <time>{String(Math.floor(elapsed / 60)).padStart(2, '0')}:{String(elapsed % 60).padStart(2, '0')}</time></p>}
@@ -191,20 +194,6 @@ export default function App() {
             {call.playbackBlocked && <button type="button" onClick={() => voiceRef.current.play()}>Включить звук</button>}
           </section>
         )}
-        <section aria-labelledby="users-heading">
-          <h2 id="users-heading">Подключённые пользователи <span className="count">({users.length})</span></h2>
-          {!online ? <p>Список появится после подключения.</p> : users.length === 0 ? (
-            <p>Пока нет других подключённых пользователей.</p>
-          ) : (
-            <ul>{users.map((user) => (
-              <li key={user.id} className="user-row">
-                <span>{user.name}</span>
-                <button type="button" className="secondary" disabled={call.busy || !online}
-                  aria-label={`Call ${user.name}`} onClick={() => voiceRef.current.start(user)}>Call</button>
-              </li>
-            ))}</ul>
-          )}
-        </section>
       </main>
     </>
   );

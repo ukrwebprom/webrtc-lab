@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
 import { registerCalls } from './calls.js';
 import { createAuth } from './auth.js';
+import { createContacts } from './contacts.js';
 
 // Load the repository's local settings regardless of the launch directory.
 // Existing environment variables take precedence; production uses systemd's EnvironmentFile.
@@ -21,12 +22,14 @@ if (process.env.NODE_ENV === 'production' && !existsSync(new URL('../../client/d
 const auth = createAuth({ dbPath: process.env.SQLITE_PATH || 'connect.sqlite', clientId: process.env.GOOGLE_CLIENT_ID, secure: process.env.NODE_ENV === 'production' });
 const users = new Map();
 const registerCallHandlers = registerCalls(io, users);
+const contacts = createContacts({ auth, io, users });
 app.use(express.json({ limit: '24kb' }));
 // Reject cross-origin state-changing requests; same-origin fetch supplies this header.
-app.use('/api/auth', (req, res, next) => {
+app.use(['/api/auth', '/api/contacts'], (req, res, next) => {
   if (req.method !== 'GET' && req.get('origin') !== `${req.get('x-forwarded-proto') || req.protocol}://${req.get('host')}`) return res.sendStatus(403);
   next();
 });
+app.use('/api/contacts', contacts.router);
 app.get('/api/auth/config', (req, res) => res.json({ clientId: process.env.GOOGLE_CLIENT_ID || '' }));
 app.get('/api/auth/session', (req, res) => res.json({ user: auth.session(req)?.user || null }));
 app.post('/api/auth/google', (req, res, next) => auth.login(req, res).catch(next));
@@ -45,14 +48,14 @@ io.use((socket, next) => {
 io.on('connection', (socket) => {
   const expiryTimer = setInterval(() => { if (!auth.session(socket.request)) socket.disconnect(true); }, 60000);
   expiryTimer.unref();
-  users.set(socket.id, { id: socket.id, name: socket.data.user.name });
-  io.emit('users:update', [...users.values()]);
+  users.set(socket.id, { id: socket.id, userId: socket.data.user.id, name: socket.data.user.name });
   socket.use((packet, next) => {
     if (!auth.session(socket.request)) { socket.disconnect(true); return; }
     next();
   });
   registerCallHandlers(socket);
-  socket.on('disconnect', () => { clearInterval(expiryTimer); users.delete(socket.id); io.emit('users:update', [...users.values()]); });
+  socket.on('disconnect', () => { clearInterval(expiryTimer); users.delete(socket.id); contacts.broadcast(); });
+  contacts.broadcast();
 });
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 app.use(express.static(clientDist));

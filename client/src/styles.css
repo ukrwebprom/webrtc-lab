@@ -15,25 +15,15 @@ main {
 }
 
 h2 { margin: 0 0 16px; font-size: 19px; }
-label { display: block; margin-bottom: 8px; font-weight: 600; }
-input, button { font: inherit; min-height: 46px; border-radius: 6px; }
-input { width: 100%; padding: 10px 12px; border: 1px solid #bfc3c9; background: #fff; color: inherit; }
-input:disabled { background: #f5f6f7; color: #60646c; }
 .actions { display: flex; gap: 12px; margin-top: 16px; }
-button { padding: 10px 20px; border: 1px solid #202124; background: #202124; color: #fff; cursor: pointer; }
-button.secondary { background: #fff; color: #202124; border-color: #bfc3c9; }
-button:disabled { opacity: 0.45; cursor: default; }
+.call-panel button { font: inherit; min-height: 46px; border-radius: 6px; padding: 10px 20px; border: 1px solid #202124; background: #202124; color: #fff; cursor: pointer; }
+.call-panel button.secondary { background: #fff; color: #202124; border-color: #bfc3c9; }
+.call-panel button:disabled { opacity: 0.45; cursor: default; }
 :focus-visible { outline: 3px solid #3774ce; outline-offset: 3px; }
 p { color: #60646c; overflow-wrap: anywhere; }
-.connection-message { margin: 16px 0; }
 .error { color: #b42318; }
-section { margin-top: 32px; border-top: 1px solid #e2e4e7; padding-top: 24px; }
-.count { color: #60646c; font-weight: 400; }
-ul { list-style: none; margin: 0; padding: 0; }
-li { padding: 12px 0; border-bottom: 1px solid #eee; overflow-wrap: anywhere; }
-.user-row { display: flex; align-items: center; gap: 16px; justify-content: space-between; }
-.user-row span { min-width: 0; }
-.user-row button { flex-shrink: 0; }
+.desktop { max-width: none; padding: 28px 24px; min-height: calc(100dvh - 49px); }
+.call-panel { position: fixed; bottom: 16px; right: 16px; z-index: 10; width: min(360px, calc(100% - 32px)); padding: 24px; background: #fff; border-radius: 8px; box-shadow: 0 4px 24px #0002; max-height: calc(100dvh - 80px); overflow: auto; }
 section h2 { overflow-wrap: anywhere; }
 time { font-variant-numeric: tabular-nums; }
 @media (max-width: 480px) {
