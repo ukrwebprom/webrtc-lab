@@ -46,6 +46,7 @@ test('contacts preserve users, remain private and survive restart; presence hand
   const connect = (id) => {
     const socket = io(base, { extraHeaders: { Cookie: cookie(id) }, reconnection: false });
     socket.on('contacts:update', (list) => { socket.contacts = list; });
+    socket.on('desktop:update', (desktop) => { socket.desktop = desktop; });
     socket.on('users:update', () => assert.fail('Global presence must not be broadcast'));
     sockets.push(socket);
     return socket;
@@ -71,19 +72,14 @@ test('contacts preserve users, remain private and survive restart; presence hand
     await until(() => alice.contacts?.length === 1 && aliceTab.contacts?.length === 1);
     assert.equal(alice.contacts[0].online, true);
     assert.equal(alice.contacts[0].socketId, bob.id);
-    assert.deepEqual([alice.contacts[0].column, alice.contacts[0].row], [0, 0]);
-    assert.equal((await request(null, '/2/position', 'PATCH', { column: 2, row: 2 })).status, 401);
-    assert.equal((await request(3, '/2/position', 'PATCH', { column: 2, row: 2 })).status, 404);
-    for (const position of [{ column: -1, row: 0 }, { column: 8, row: 0 }, { column: 1.5, row: 0 }, { column: 0, row: 1000 }]) {
-      assert.equal((await request(1, '/2/position', 'PATCH', position)).status, 400);
+    assert.equal(alice.contacts[0].position, 0);
+    assert.equal((await request(null, '/2/position', 'PATCH', { position: 0 })).status, 401);
+    assert.equal((await request(3, '/2/position', 'PATCH', { position: 0 })).status, 404);
+    for (const position of [-1, 8, 1.5, '0']) {
+      assert.equal((await request(1, '/2/position', 'PATCH', { position })).status, 400);
     }
-    assert.equal((await request(1, '/2/position', 'PATCH', { column: 2, row: 2 })).status, 200);
-    await until(() => alice.contacts[0].column === 2 && aliceTab.contacts[0].row === 2);
-    await request(1, '', 'POST', { connectId: '10000003' });
-    const positions = (await (await request(1)).json()).contacts;
-    assert.deepEqual([positions[1].column, positions[1].row], [0, 0]);
-    assert.equal((await request(1, '/3/position', 'PATCH', { column: 2, row: 2 })).status, 409);
-    await request(1, '/3', 'DELETE');
+    assert.equal((await request(1, '/2/position', 'PATCH', { position: 0 })).status, 200);
+    await until(() => alice.contacts[0].position === 0 && aliceTab.contacts[0].position === 0);
     assert.deepEqual(bob.contacts, []);
     assert.deepEqual((await (await request(2)).json()).contacts, []);
     assert.deepEqual((await (await request(3)).json()).contacts, []);
@@ -97,6 +93,24 @@ test('contacts preserve users, remain private and survive restart; presence hand
     bobTab.disconnect();
     await until(() => alice.contacts[0].online === false);
     assert.equal(alice.contacts[0].socketId, null);
+    for (const [path, method, body] of [
+      ['/desktop', 'GET'], ['/desktop/order', 'PUT', { items: [], revision: 0 }],
+      ['/folders', 'POST', { name: 'Private' }], ['/folders/1', 'PATCH', { name: 'Private' }],
+      ['/folders/1', 'DELETE'], ['/2/folder', 'PATCH', { folderId: null }],
+    ]) {
+      assert.equal((await request(null, path, method, body)).status, 401);
+      if (method !== 'GET') assert.equal((await request(1, path, method, body, 'https://other.example')).status, 403);
+    }
+    const createdFolder = await (await request(1, '/folders', 'POST', { name: 'Friends' })).json();
+    const folderId = createdFolder.folders[0].id;
+    assert.equal((await request(3, `/folders/${folderId}`, 'PATCH', { name: 'Stolen' })).status, 404);
+    assert.equal((await request(3, `/folders/${folderId}`, 'DELETE')).status, 404);
+    const moved = await (await request(1, '/2/folder', 'PATCH', { folderId, revision: createdFolder.revision })).json();
+    await until(() => alice.desktop?.revision === moved.revision && aliceTab.desktop?.revision === moved.revision);
+    assert.equal(aliceTab.desktop.contacts[0].folderId, folderId);
+    const stale = await request(1, '/desktop/order', 'PUT', { folderId: null, items: [folderId], revision: createdFolder.revision });
+    assert.equal(stale.status, 409);
+    assert.equal((await stale.json()).desktop.revision, moved.revision);
     sockets.forEach((socket) => socket.disconnect());
     await stop();
     await start();
@@ -104,7 +118,14 @@ test('contacts preserve users, remain private and survive restart; presence hand
     assert.equal(restored.contacts.length, 1);
     assert.equal(restored.contacts[0].connectId, '10000002');
     assert.equal(restored.contacts[0].online, false);
-    assert.deepEqual([restored.contacts[0].column, restored.contacts[0].row], [2, 2]);
+    assert.equal(restored.contacts[0].position, 0);
+    const restoredDesktop = await (await request(1, '/desktop')).json();
+    assert.equal(restoredDesktop.revision, moved.revision);
+    assert.equal(restoredDesktop.folders[0].name, 'Friends');
+    assert.equal(restoredDesktop.contacts[0].folderId, folderId);
+    const deletedFolder = await (await request(1, `/folders/${folderId}`, 'DELETE', { revision: restoredDesktop.revision })).json();
+    assert.deepEqual(deletedFolder.folders, []);
+    assert.equal(deletedFolder.contacts[0].folderId, null);
     for (let i = 0; i < 20; i++) assert.equal((await request(1, '/search?connectId=10000002')).status, 200);
     const limited = await request(1, '/search?connectId=10000002');
     assert.equal(limited.status, 429);

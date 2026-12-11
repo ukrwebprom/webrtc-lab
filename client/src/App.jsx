@@ -16,7 +16,8 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import Button from '@mui/material/Button';
 import SvgIcon from '@mui/material/SvgIcon';
-import { AddContactDialog, ContactDesktop } from './Contacts.jsx';
+import { AddContactDialog } from './Contacts.jsx';
+import { ContactDesktop, FolderDialog } from './Desktop.jsx';
 import { VoiceCall, idleCall } from './VoiceCall.js';
 
 export default function App() {
@@ -29,7 +30,14 @@ export default function App() {
   const [clientId, setClientId] = useState('');
   const googleButton = useRef(null);
   const [online, setOnline] = useState(false);
-  const [contacts, setContacts] = useState([]);
+  const [desktop, setDesktop] = useState({ contacts: [], folders: [], revision: null });
+  const { contacts, folders, revision } = desktop;
+  function setContacts(value) { setDesktop((previous) => ({ ...previous, contacts: typeof value === 'function' ? value(previous.contacts) : value })); }
+  function onSnapshot(value) {
+    if (!value || !Array.isArray(value.contacts) || !Array.isArray(value.folders) || !Number.isSafeInteger(value.revision)) return;
+    setDesktop((previous) => previous.revision !== null && value.revision < previous.revision ? previous : value);
+  }
+  const [createFolderOpen, setCreateFolderOpen] = useState(false);
   const [addContactOpen, setAddContactOpen] = useState(false);
   const [error, setError] = useState('');
   const [menuAnchor, setMenuAnchor] = useState(null);
@@ -71,6 +79,7 @@ export default function App() {
       setError('');
     });
     socket.on('contacts:update', setContacts);
+    socket.on('desktop:update', onSnapshot);
     socket.on('disconnect', () => {
       setOnline(false);
       setContacts((list) => list.map((contact) => ({ ...contact, online: false, socketId: null })));
@@ -109,7 +118,7 @@ export default function App() {
     try {
       const response = await apiFetch('/api/auth/logout', { method: 'POST' });
       if (!response.ok) throw new Error();
-      setMenuAnchor(null); setProfileOpen(false); setAddContactOpen(false); setUser(null); setOnline(false); setContacts([]); setCall(idleCall); setError('');
+      setMenuAnchor(null); setProfileOpen(false); setAddContactOpen(false); setUser(null); setOnline(false); setDesktop({ contacts: [], folders: [], revision: null }); setCreateFolderOpen(false); setCall(idleCall); setError('');
     } catch { setError('Не удалось выйти из аккаунта.'); }
   }
 
@@ -120,13 +129,16 @@ export default function App() {
     <>
       <AppBar position="static" elevation={0}
         sx={{ bgcolor: '#fff', color: '#202124', borderBottom: '1px solid #e2e4e7' }}>
-        <Toolbar variant="dense" sx={{ minHeight: 48, justifyContent: 'space-between', gap: 2 }}>
+        <Toolbar variant="dense" sx={{ minHeight: 48, justifyContent: 'space-between', gap: { xs: 1, sm: 2 }, px: { xs: 1, sm: 3 } }}>
           <Typography component="h1" sx={{ fontSize: 18, fontWeight: 600, fontFamily: 'inherit' }}>
             Connect
           </Typography>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.5, sm: 1.5 } }}>
             <IconButton aria-label="Add contact" title="Add contact" onClick={() => setAddContactOpen(true)} disabled={!online}>
               <SvgIcon><path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" /></SvgIcon>
+            </IconButton>
+            <IconButton aria-label="Create folder" title="Create folder" disabled={!online || revision === null} onClick={() => setCreateFolderOpen(true)}>
+              <SvgIcon><path d="M10 4H2v16h20V6H12l-2-2zm8 10h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z" /></SvgIcon>
             </IconButton>
             <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, fontSize: 14,
               color: online ? '#237344' : '#60646c' }}>
@@ -153,6 +165,7 @@ export default function App() {
           </Box>
         </Toolbar>
       </AppBar>
+      {createFolderOpen && <FolderDialog revision={revision} onClose={() => setCreateFolderOpen(false)} onSnapshot={onSnapshot} />}
       {addContactOpen && <AddContactDialog onClose={() => setAddContactOpen(false)} contacts={contacts} />}
       <Dialog open={profileOpen} onClose={() => setProfileOpen(false)} aria-labelledby="profile-title" fullWidth maxWidth="xs">
         <DialogTitle id="profile-title">My profile</DialogTitle>
@@ -167,8 +180,7 @@ export default function App() {
       <main className="desktop">
         {error && <p className="error" role="alert">{error}</p>}
         <audio ref={audioRef} autoPlay playsInline />
-        <ContactDesktop contacts={contacts} online={online} callBusy={call.busy}
-          onPosition={(id, position) => setContacts((list) => list.map((contact) => contact.id === id ? { ...contact, ...position } : contact))}
+        <ContactDesktop contacts={contacts} folders={folders} revision={revision} onSnapshot={onSnapshot} online={online} callBusy={call.busy}
           onCall={(peer) => voiceRef.current?.start(peer)} onError={setError} />
         {call.peer && (
           <section className="call-panel" aria-labelledby="call-heading">

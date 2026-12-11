@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import Avatar from '@mui/material/Avatar';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import ButtonBase from '@mui/material/ButtonBase';
 import Dialog from '@mui/material/Dialog';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
@@ -11,24 +10,19 @@ import TextField from '@mui/material/TextField';
 import InputAdornment from '@mui/material/InputAdornment';
 import IconButton from '@mui/material/IconButton';
 import SvgIcon from '@mui/material/SvgIcon';
-import Menu from '@mui/material/Menu';
-import MenuItem from '@mui/material/MenuItem';
 import { apiFetch } from './network.js';
-import { useContactDrag } from './useContactDrag.js';
-import { contactPositions } from './contactPositions.js';
-import { GRID_COLUMNS, MAX_ROWS, CELL_WIDTH, CELL_HEIGHT } from '../../shared/contact-grid.js';
 
 export const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((part) => [...part][0]).join('').toUpperCase();
 
-async function request(path, options = {}) {
+export async function contactRequest(path, options = {}) {
   const response = await apiFetch(`/api/contacts${path}`, options);
   const body = response.status === 204 ? null : response.headers.get('content-type')?.includes('application/json') ? await response.json() : null;
   if (response.status === 404 && !body && path.endsWith('/position')) throw new Error('Сервер не поддерживает сохранение расположения. Требуется обновление сервера.');
-  if (!response.ok) throw new Error(body?.error || 'Не удалось выполнить запрос.');
+  if (!response.ok) throw Object.assign(new Error(body?.error || 'Не удалось выполнить запрос.'), { desktop: body?.desktop });
   return body;
 }
 
-function Photo({ contact, presence = false }) {
+export function Photo({ contact, presence = false }) {
   return <Avatar src={contact.avatarUrl || undefined} alt={contact.name}
     slotProps={{ img: { referrerPolicy: 'no-referrer' } }}
     sx={{ width: 64, height: 64, fontSize: 22, bgcolor: '#f1f3f4', color: '#60646c',
@@ -54,7 +48,7 @@ export function AddContactDialog({ onClose, contacts }) {
     if (!/^[1-9]\d{7}$/.test(connectId)) { setError('Введите восьмизначный Connect ID.'); return; }
     setPending(true);
     controller.current = new AbortController();
-    try { setResult(await request(`/search?connectId=${connectId}`, { signal: controller.current.signal })); }
+    try { setResult(await contactRequest(`/search?connectId=${connectId}`, { signal: controller.current.signal })); }
     catch (err) { if (err.name !== 'AbortError') setError(err.message); }
     finally { setPending(false); }
   }
@@ -64,7 +58,7 @@ export function AddContactDialog({ onClose, contacts }) {
     setPending(true);
     setError('');
     try {
-      await request('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ connectId: result.user.connectId }) });
+      await contactRequest('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ connectId: result.user.connectId }) });
       onClose();
     } catch (err) { setError(err.message); }
     finally { setPending(false); }
@@ -108,65 +102,4 @@ export function AddContactDialog({ onClose, contacts }) {
       </DialogActions>
     </Dialog>
   );
-}
-
-export function ContactDesktop({ contacts: savedContacts, online, callBusy, onCall, onError, onPosition }) {
-  const { contacts, supported } = contactPositions(savedContacts);
-  const [menu, setMenu] = useState(null);
-  const [removing, setRemoving] = useState(false);
-  const selected = contacts.find((contact) => contact.id === menu?.id);
-  const rows = Math.min(MAX_ROWS, Math.max(6, ...contacts.map((contact) => contact.row + 2)));
-  const movement = useContactDrag({ contacts, rows, online: online && supported, onError, move: async ({ id, column, row }) => {
-    const result = await request(`/${id}/position`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ column, row }) });
-    if (result?.column !== column || result?.row !== row) throw new Error('Сервер не подтвердил сохранение расположения. Обновите страницу или сервер.');
-    onPosition(id, { column, row });
-  } });
-  async function remove() {
-    if (!selected || removing) return;
-    setRemoving(true);
-    try {
-      await request(`/${selected.id}`, { method: 'DELETE' });
-      setMenu(null);
-    } catch (err) { onError(err.message); }
-    finally { setRemoving(false); }
-  }
-  return <>
-    {!supported && <Box role="alert" sx={{ color: '#60646c', fontSize: 14, mb: 2 }}>
-      Сервер не передал корректные позиции контактов. Перемещение недоступно до обновления сервера.
-    </Box>}
-    <Box ref={movement.viewport} onScroll={movement.onScroll} className="contact-viewport" tabIndex={0} aria-label="Рабочий стол контактов">
-    <Box component="ul" aria-label="Contacts" sx={{ position: 'relative', width: GRID_COLUMNS * CELL_WIDTH,
-      height: rows * CELL_HEIGHT, m: 0, p: 0, listStyle: 'none' }}>
-      {movement.drag?.inside && <Box aria-hidden="true" sx={{ position: 'absolute', pointerEvents: 'none',
-        left: movement.drag.column * CELL_WIDTH, top: movement.drag.row * CELL_HEIGHT, width: CELL_WIDTH, height: CELL_HEIGHT,
-        bgcolor: movement.drag.valid ? '#edf4ff' : '#fff1f0', borderRadius: 1, outline: `1px solid ${movement.drag.valid ? '#adc6ef' : '#e8aaa4'}` }} />}
-      {contacts.map((contact) => {
-        const position = movement.saving?.id === contact.id ? movement.saving : contact;
-        const dragging = movement.drag?.id === contact.id;
-        return <Box component="li" key={contact.id} data-contact-id={contact.id} data-column={position.column} data-row={position.row}
-          sx={{ position: 'absolute', left: position.column * CELL_WIDTH, top: position.row * CELL_HEIGHT,
-            width: CELL_WIDTH, height: CELL_HEIGHT, zIndex: dragging ? 1 : 0,
-            transform: dragging ? `translate(${movement.drag.dx}px, ${movement.drag.dy}px)` : undefined }}>
-          <ButtonBase disableRipple aria-label={`${contact.name}, ${contact.online ? 'Online' : 'Offline'}`}
-            {...movement.handlers(contact)}
-            aria-haspopup="menu" aria-expanded={menu?.id === contact.id}
-            onClick={(event) => { if (movement.clickAllowed()) setMenu({ id: contact.id, anchor: event.currentTarget }); }}
-            sx={{ width: '100%', height: '100%', display: 'flex', justifyContent: 'flex-start', flexDirection: 'column', gap: 1.5, px: 0.5, py: 1,
-              touchAction: supported ? 'none' : 'auto', userSelect: 'none', cursor: dragging ? 'grabbing' : supported && online ? 'grab' : 'pointer',
-              borderRadius: 1, '&:hover': { bgcolor: '#f7f8f9' }, '&.Mui-focusVisible': { outline: '2px solid #3774ce' } }}>
-            <Photo contact={contact} presence />
-            <Box component="span" title={contact.name} sx={{ fontSize: 14, lineHeight: 1.4, overflowWrap: 'anywhere', maxWidth: '100%',
-              display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{contact.name}</Box>
-          </ButtonBase>
-        </Box>;
-      })}
-    </Box>
-    </Box>
-    <Menu anchorEl={menu?.anchor} open={Boolean(menu && selected)} onClose={() => setMenu(null)}>
-      <MenuItem disabled={!online || !selected?.online || callBusy || removing} onClick={() => {
-        onCall({ id: selected.socketId, name: selected.name }); setMenu(null);
-      }}>Call</MenuItem>
-      <MenuItem disabled={removing || !online} onClick={remove}>Remove contact</MenuItem>
-    </Menu>
-  </>;
 }

@@ -1,53 +1,15 @@
 import { Router } from 'express';
-import { firstFreeCell, validPosition, GRID_COLUMNS, MAX_ROWS } from '../../shared/contact-grid.js';
+import { createDesktopStore } from './desktop-store.js';
 
 export function createContacts({ auth, io, users }) {
   const { db, publicUser } = auth;
-  // Additive migration: existing users, Connect IDs and sessions stay untouched.
-  db.exec(`CREATE TABLE IF NOT EXISTS contacts (
-    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    contact_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    created_at INTEGER NOT NULL,
-    PRIMARY KEY (owner_id, contact_id),
-    CHECK (owner_id <> contact_id)
-  );`);
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const columns = db.prepare('PRAGMA table_info(contacts)').all();
-    if (!columns.some((field) => field.name === 'column')) db.exec(`ALTER TABLE contacts ADD COLUMN "column" INTEGER CHECK ("column" >= 0 AND "column" < ${GRID_COLUMNS})`);
-    if (!columns.some((field) => field.name === 'row')) db.exec(`ALTER TABLE contacts ADD COLUMN "row" INTEGER CHECK ("row" >= 0 AND "row" < ${MAX_ROWS})`);
-    const owners = db.prepare('SELECT DISTINCT owner_id FROM contacts').all();
-    const place = db.prepare('UPDATE contacts SET "column" = ?, "row" = ? WHERE owner_id = ? AND contact_id = ?');
-    for (const { owner_id } of owners) {
-      const entries = db.prepare('SELECT contact_id, "column", "row" FROM contacts WHERE owner_id = ? ORDER BY created_at, contact_id').all(owner_id);
-      const placed = entries.filter((entry) => entry.column !== null && entry.row !== null);
-      for (const entry of entries) {
-        if (entry.column !== null && entry.row !== null) continue;
-        const cell = firstFreeCell(placed);
-        if (!cell) throw new Error('Contact desktop is full');
-        place.run(cell.column, cell.row, owner_id, entry.contact_id);
-        placed.push(cell);
-      }
-    }
-    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS contacts_cell ON contacts(owner_id, "column", "row")');
-    db.exec('COMMIT');
-  } catch (error) { db.exec('ROLLBACK'); throw error; }
+  const desktop = createDesktopStore(db, publicUser, users);
   const findUser = db.prepare('SELECT * FROM users WHERE connect_id = ?');
   const findContact = db.prepare('SELECT 1 FROM contacts WHERE owner_id = ? AND contact_id = ?');
-  const selectContacts = db.prepare(`SELECT users.*, contacts."column", contacts."row" FROM contacts JOIN users ON users.id = contacts.contact_id
-    WHERE owner_id = ? ORDER BY contacts.created_at, users.id`);
-  const addContact = db.prepare('INSERT INTO contacts (owner_id, contact_id, created_at, "column", "row") VALUES (?, ?, ?, ?, ?)');
-  const deleteContact = db.prepare('DELETE FROM contacts WHERE owner_id = ? AND contact_id = ?');
   const searches = new Map();
   const validId = (id) => typeof id === 'string' && /^[1-9]\d{7}$/.test(id);
 
-  function list(ownerId) {
-    const presence = new Map();
-    for (const [socketId, user] of users) if (!presence.has(user.userId)) presence.set(user.userId, socketId);
-    return selectContacts.all(ownerId).map((row) => ({
-      ...publicUser(row), column: row.column, row: row.row, online: presence.has(row.id), socketId: presence.get(row.id) || null,
-    }));
-  }
+  const list = (ownerId) => desktop.snapshot(ownerId).contacts;
 
   function broadcast(ownerId) {
     // Remove expired sessions before taking snapshots, so all tabs see the same presence.
@@ -58,8 +20,9 @@ export function createContacts({ auth, io, users }) {
     for (const socket of io.sockets.sockets.values()) {
       const id = socket.data.user?.id;
       if (!id || (ownerId !== undefined && id !== ownerId)) continue;
-      if (!snapshots.has(id)) snapshots.set(id, list(id));
-      socket.emit('contacts:update', snapshots.get(id));
+      if (!snapshots.has(id)) snapshots.set(id, desktop.snapshot(id));
+      socket.emit('contacts:update', snapshots.get(id).contacts);
+      socket.emit('desktop:update', snapshots.get(id));
     }
   }
 
@@ -96,39 +59,38 @@ export function createContacts({ auth, io, users }) {
     const row = findUser.get(Number(req.body.connectId));
     if (!row) return res.status(404).json({ error: 'Пользователь не найден.' });
     if (row.id === req.user.id) return res.status(400).json({ error: 'Нельзя добавить самого себя.' });
-    let created = false;
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      if (!findContact.get(req.user.id, row.id)) {
-        const cell = firstFreeCell(selectContacts.all(req.user.id));
-        if (!cell) { db.exec('ROLLBACK'); return res.status(409).json({ error: 'На рабочем столе нет свободных ячеек.' }); }
-        addContact.run(req.user.id, row.id, Date.now(), cell.column, cell.row);
-        created = true;
-      }
-      db.exec('COMMIT');
-    } catch (error) { db.exec('ROLLBACK'); throw error; }
+    const created = desktop.addContact(req.user.id, row.id);
     broadcast(req.user.id);
     res.status(created ? 201 : 200).json({ contact: publicUser(row) });
   });
-  router.patch('/:contactId/position', (req, res) => {
-    const { column, row } = req.body || {};
-    const id = Number(req.params.contactId);
-    if (!Number.isSafeInteger(id) || !validPosition(column, row)) return res.status(400).json({ error: 'Некорректная позиция.' });
-    if (!findContact.get(req.user.id, id)) return res.status(404).json({ error: 'Контакт не найден.' });
+  function changed(req, res, action) {
     try {
-      db.prepare('UPDATE contacts SET "column" = ?, "row" = ? WHERE owner_id = ? AND contact_id = ?').run(column, row, req.user.id, id);
+      action();
+      broadcast(req.user.id);
+      res.json(desktop.snapshot(req.user.id));
     } catch (error) {
-      if (error.message.includes('UNIQUE constraint failed')) return res.status(409).json({ error: 'Эта ячейка уже занята.' });
-      throw error;
+      if (!error.status) throw error;
+      res.status(error.status).json({ error: error.message, desktop: desktop.snapshot(req.user.id) });
     }
-    broadcast(req.user.id);
-    res.json({ column, row });
-  });
+  }
+  router.get('/desktop', (req, res) => res.json(desktop.snapshot(req.user.id)));
+  router.put('/desktop/order', (req, res) => changed(req, res, () => {
+    if (!Number.isSafeInteger(req.body?.revision)) throw Object.assign(new Error('Укажите версию рабочего стола.'), { status: 400 });
+    desktop.reorder(req.user.id, req.body.folderId ?? null, req.body.items, req.body.revision);
+  }));
+  router.post('/folders', (req, res) => changed(req, res, () => desktop.createFolder(req.user.id, req.body?.name, req.body?.revision)));
+  router.patch('/folders/:id', (req, res) => changed(req, res, () => desktop.renameFolder(req.user.id, Number(req.params.id), req.body?.name, req.body?.revision)));
+  router.delete('/folders/:id', (req, res) => changed(req, res, () => desktop.deleteFolder(req.user.id, Number(req.params.id), req.body?.revision)));
+  router.patch('/:contactId/folder', (req, res) => changed(req, res, () => {
+    if (!req.body || !Object.hasOwn(req.body, 'folderId')) throw Object.assign(new Error('Укажите папку.'), { status: 400 });
+    desktop.moveContact(req.user.id, Number(req.params.contactId), req.body.folderId, req.body.revision);
+  }));
+  router.patch('/:contactId/position', (req, res) => changed(req, res, () => desktop.position(req.user.id, Number(req.params.contactId), req.body?.position, req.body?.revision)));
   router.delete('/:contactId', (req, res) => {
     if (!/^\d+$/.test(req.params.contactId) || !Number.isSafeInteger(Number(req.params.contactId))) {
       return res.status(400).json({ error: 'Некорректный контакт.' });
     }
-    deleteContact.run(req.user.id, Number(req.params.contactId));
+    desktop.removeContact(req.user.id, Number(req.params.contactId));
     broadcast(req.user.id);
     res.status(204).end();
   });
