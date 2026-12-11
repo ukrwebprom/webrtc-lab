@@ -168,6 +168,7 @@ export default function App() {
         {error && <p className="error" role="alert">{error}</p>}
         <audio ref={audioRef} autoPlay playsInline />
         <ContactDesktop contacts={contacts} online={online} callBusy={call.busy}
+          onPosition={(id, position) => setContacts((list) => list.map((contact) => contact.id === id ? { ...contact, ...position } : contact))}
           onCall={(peer) => voiceRef.current?.start(peer)} onError={setError} />
         {call.peer && (
           <section className="call-panel" aria-labelledby="call-heading">

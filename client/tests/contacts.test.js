@@ -71,6 +71,19 @@ test('contacts preserve users, remain private and survive restart; presence hand
     await until(() => alice.contacts?.length === 1 && aliceTab.contacts?.length === 1);
     assert.equal(alice.contacts[0].online, true);
     assert.equal(alice.contacts[0].socketId, bob.id);
+    assert.deepEqual([alice.contacts[0].column, alice.contacts[0].row], [0, 0]);
+    assert.equal((await request(null, '/2/position', 'PATCH', { column: 2, row: 2 })).status, 401);
+    assert.equal((await request(3, '/2/position', 'PATCH', { column: 2, row: 2 })).status, 404);
+    for (const position of [{ column: -1, row: 0 }, { column: 8, row: 0 }, { column: 1.5, row: 0 }, { column: 0, row: 1000 }]) {
+      assert.equal((await request(1, '/2/position', 'PATCH', position)).status, 400);
+    }
+    assert.equal((await request(1, '/2/position', 'PATCH', { column: 2, row: 2 })).status, 200);
+    await until(() => alice.contacts[0].column === 2 && aliceTab.contacts[0].row === 2);
+    await request(1, '', 'POST', { connectId: '10000003' });
+    const positions = (await (await request(1)).json()).contacts;
+    assert.deepEqual([positions[1].column, positions[1].row], [0, 0]);
+    assert.equal((await request(1, '/3/position', 'PATCH', { column: 2, row: 2 })).status, 409);
+    await request(1, '/3', 'DELETE');
     assert.deepEqual(bob.contacts, []);
     assert.deepEqual((await (await request(2)).json()).contacts, []);
     assert.deepEqual((await (await request(3)).json()).contacts, []);
@@ -91,6 +104,7 @@ test('contacts preserve users, remain private and survive restart; presence hand
     assert.equal(restored.contacts.length, 1);
     assert.equal(restored.contacts[0].connectId, '10000002');
     assert.equal(restored.contacts[0].online, false);
+    assert.deepEqual([restored.contacts[0].column, restored.contacts[0].row], [2, 2]);
     for (let i = 0; i < 20; i++) assert.equal((await request(1, '/search?connectId=10000002')).status, 200);
     const limited = await request(1, '/search?connectId=10000002');
     assert.equal(limited.status, 429);

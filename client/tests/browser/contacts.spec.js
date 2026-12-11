@@ -15,7 +15,13 @@ test('personal desktop, exact search, offline contacts, presence and removal', a
     await page.getByRole('button', { name: 'Add contact', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Add contact' });
     const input = dialog.getByLabel('Connect ID');
-    await input.fill('10000004');
+    await input.pressSequentially('1000000');
+    await expect(dialog.getByRole('button', { name: 'Search' })).toBeDisabled();
+    await input.pressSequentially('4');
+    await expect(input).toHaveValue('10000004');
+    await expect(dialog.getByRole('button', { name: 'Search' })).toBeEnabled();
+    await input.fill('1000 0004');
+    await expect(input).toHaveValue('10000004');
     await dialog.getByRole('button', { name: 'Search' }).click();
     await expect(dialog.getByRole('alert')).toHaveText('Нельзя добавить самого себя.');
     await input.fill('99999999');

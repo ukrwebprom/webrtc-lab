@@ -22,7 +22,13 @@ h2 { margin: 0 0 16px; font-size: 19px; }
 :focus-visible { outline: 3px solid #3774ce; outline-offset: 3px; }
 p { color: #60646c; overflow-wrap: anywhere; }
 .error { color: #b42318; }
-.desktop { max-width: none; padding: 28px 24px; min-height: calc(100dvh - 49px); }
+.desktop {
+  max-width: none;
+  padding: 28px 24px;
+  min-height: calc(100dvh - 49px);
+  background: #fff;
+}
+.contact-viewport { width: 100%; height: calc(100dvh - 105px); min-height: 256px; overflow: auto; overscroll-behavior: contain; }
 .call-panel { position: fixed; bottom: 16px; right: 16px; z-index: 10; width: min(360px, calc(100% - 32px)); padding: 24px; background: #fff; border-radius: 8px; box-shadow: 0 4px 24px #0002; max-height: calc(100dvh - 80px); overflow: auto; }
 section h2 { overflow-wrap: anywhere; }
 time { font-variant-numeric: tabular-nums; }
