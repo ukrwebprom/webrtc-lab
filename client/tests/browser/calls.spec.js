@@ -23,8 +23,10 @@ async function addContact(page, id) {
 }
 
 async function callContact(page, name) {
-  await page.getByRole('button', { name: `${name}, Online`, exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Call', exact: true }).click();
+  await page.getByRole('button', { name: `${name}, Online`, exact: true }).dblclick();
+  const dialog = page.getByRole('dialog', { name: `Call to ${name}` });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: `Call ${name}` }).click();
 }
 
 test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ browser }) => {

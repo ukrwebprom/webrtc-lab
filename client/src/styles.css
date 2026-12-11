@@ -24,10 +24,12 @@ p { color: #60646c; overflow-wrap: anywhere; }
 .error { color: #b42318; }
 .desktop {
   max-width: none;
-  padding: 28px 24px;
+  padding: 0;
   min-height: calc(100dvh - 49px);
   background: #fff;
 }
+.desktop-workspace { min-height: calc(100dvh - 49px); padding: 28px 24px; }
+.desktop-icon.selected { background: #e8effb; border-radius: 6px; }
 .desktop-items { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(96px, 100%), 1fr)); gap: 20px 12px; min-height: 128px; margin: 0; padding: 0; list-style: none; }
 .desktop-item { position: relative; min-width: 0; height: 128px; }
 .desktop-icon, .desktop-drag { display: flex !important; flex-direction: column; align-items: center; justify-content: flex-start !important; gap: 12px; padding: 8px 4px !important; height: 128px; width: 100%; user-select: none; }

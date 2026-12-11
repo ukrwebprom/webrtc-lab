@@ -181,7 +181,8 @@ export default function App() {
         {error && <p className="error" role="alert">{error}</p>}
         <audio ref={audioRef} autoPlay playsInline />
         <ContactDesktop contacts={contacts} folders={folders} revision={revision} onSnapshot={onSnapshot} online={online} callBusy={call.busy}
-          onCall={(peer) => voiceRef.current?.start(peer)} onError={setError} />
+          onCall={(peer) => voiceRef.current?.start(peer)} onError={setError}
+          onAddContact={() => setAddContactOpen(true)} onCreateFolder={() => setCreateFolderOpen(true)} />
         {call.peer && (
           <section className="call-panel" aria-labelledby="call-heading">
             <h2 id="call-heading">{call.incoming ? 'Входящий звонок' : 'Звонок'}: {call.peer.name}</h2>

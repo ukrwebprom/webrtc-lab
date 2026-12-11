@@ -43,7 +43,7 @@ test('personal desktop, exact search, offline contacts, presence and removal', a
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: testInfo.outputPath('mobile.png') });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await offline.click();
+    await offline.click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: 'Call', exact: true })).toBeDisabled();
     await page.keyboard.press('Escape');
     await page.reload();
@@ -60,12 +60,12 @@ test('personal desktop, exact search, offline contacts, presence and removal', a
     await expect(evan.getByRole('list', { name: 'Contacts' }).getByRole('button')).toHaveCount(0);
     const online = page.getByRole('button', { name: 'Evan, Online', exact: true });
     await expect(online).toBeVisible();
-    await online.click();
+    await online.click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: 'Call', exact: true })).toBeEnabled();
     await page.keyboard.press('Escape');
     await evan.close();
     await expect(offline).toBeVisible();
-    await offline.click();
+    await offline.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Remove contact', exact: true }).click();
     await expect(offline).not.toBeVisible();
     await page.reload();

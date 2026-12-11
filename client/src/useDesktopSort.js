@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-export function useDesktopSort({ items, revision, enabled, scope, save, onError }) {
+export function useDesktopSort({ items, revision, enabled, scope, save, onError, onLongPress }) {
   const grid = useRef(null);
   const nodes = useRef(new Map());
   const active = useRef(null);
@@ -12,6 +12,7 @@ export function useDesktopSort({ items, revision, enabled, scope, save, onError 
   const ids = preview || items.map((item) => item.key);
 
   function cancel() {
+    clearTimeout(active.current?.holdTimer);
     if (active.current?.moved) suppressed.current = true;
     active.current = null;
     setDrag(null);
@@ -44,8 +45,11 @@ export function useDesktopSort({ items, revision, enabled, scope, save, onError 
     const current = active.current;
     if (!current || !grid.current) return;
     current.x = x; current.y = y;
+    if (current.longPressed) return;
     if (!current.moved && Math.hypot(x - current.startX, y - current.startY) < 8) return;
+    clearTimeout(current.holdTimer);
     current.moved = true;
+    if (!current.canDrag) return;
     suppressed.current = true;
     const bounds = grid.current.getBoundingClientRect();
     const inside = x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom && y >= 0 && y <= innerHeight;
@@ -103,10 +107,16 @@ export function useDesktopSort({ items, revision, enabled, scope, save, onError 
   async function end(event) {
     const current = active.current;
     if (!current || current.pointerId !== event.pointerId) return;
+    clearTimeout(current.holdTimer);
+    if (current.longPressed) {
+      active.current = null;
+      setTimeout(() => onLongPress(current.item, { left: current.startX, top: current.startY }), 0);
+      return;
+    }
     update(event.clientX, event.clientY);
     active.current = null;
     setDrag(null);
-    if (!current.moved || !current.inside || (!current.folder && current.order.join(',') === current.original.join(','))) { setPreview(null); return; }
+    if (!current.canDrag || !current.moved || !current.inside || (!current.folder && current.order.join(',') === current.original.join(','))) { setPreview(null); return; }
     setPending(true);
     try { await save(current.folder ? { contact: current.item, folder: current.folder } : { order: current.order }); }
     catch (error) { onError(error); }
@@ -117,11 +127,18 @@ export function useDesktopSort({ items, revision, enabled, scope, save, onError 
     handlers: (item) => ({
       onPointerDown(event) {
         suppressed.current = false;
-        if (!enabled || pending || !event.isPrimary || event.button !== 0 || active.current) return;
+        if (pending || !event.isPrimary || event.button !== 0 || active.current) return;
         const rect = event.currentTarget.getBoundingClientRect();
         const original = items.map((entry) => entry.key);
         active.current = { item, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY,
           offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top, width: rect.width, moved: false, original, order: original };
+        const current = active.current;
+        current.canDrag = enabled;
+        if (event.pointerType === 'touch') current.holdTimer = setTimeout(() => {
+          if (active.current !== current || current.moved) return;
+          suppressed.current = true;
+          current.longPressed = true;
+        }, 550);
         event.currentTarget.setPointerCapture(event.pointerId);
       },
       onPointerMove(event) { if (event.pointerId === active.current?.pointerId) update(event.clientX, event.clientY); },
@@ -129,7 +146,6 @@ export function useDesktopSort({ items, revision, enabled, scope, save, onError 
       onPointerCancel: cancel,
       onLostPointerCapture() { if (active.current) cancel(); },
       onDragStart: (event) => event.preventDefault(),
-      onContextMenu: (event) => event.preventDefault(),
     }),
   };
 }
