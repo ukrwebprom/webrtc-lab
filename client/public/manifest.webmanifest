@@ -1,0 +1,11 @@
+{
+  "id": "/",
+  "name": "Connect",
+  "short_name": "Connect",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [{ "src": "/icons/connect.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

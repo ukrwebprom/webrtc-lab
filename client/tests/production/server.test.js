@@ -35,6 +35,14 @@ test('production serves assets, API and Socket.IO on one port', { timeout: 15000
     assert.deepEqual(await (await fetch(base + '/api/health')).json(), { status: 'ok' });
     assert.equal((await fetch(base + '/api/missing')).status, 404);
     assert.equal((await fetch(base + '/assets/missing.js')).status, 404);
+    const worker = await fetch(base + '/sw.js');
+    assert.equal(worker.status, 200);
+    assert.match(worker.headers.get('content-type'), /javascript/);
+    assert.equal(worker.headers.get('cache-control'), 'no-store');
+    assert.match(await worker.text(), /notificationclick/);
+    assert.equal((await fetch(base + '/manifest.webmanifest')).status, 200);
+    assert.equal((await fetch(base + '/api/push/config')).status, 401);
+    assert.equal((await fetch(base + '/api/push/subscriptions', { method: 'POST', headers: { Origin: 'https://foreign.example' } })).status, 403);
     for (const transport of ['polling', 'websocket']) {
       const socket = io(base, { transports: [transport], reconnection: false });
       clients.push(socket);

@@ -24,6 +24,7 @@ import { ContactDesktop, FolderDialog } from './Desktop.jsx';
 import { VoiceCall, idleCall, isIncomingCall } from './VoiceCall.js';
 import { IncomingCallDialog } from './IncomingCallDialog.jsx';
 import { Ringtone } from './Ringtone.js';
+import { enableNotifications, clearDeviceNotifications, pushRequest } from './push.js';
 
 export default function App() {
   const socketRef = useRef(null);
@@ -39,6 +40,9 @@ export default function App() {
   const [user, setUser] = useState(undefined);
   const [accountActions, setAccountActions] = useState({});
   const [switching, setSwitching] = useState(false);
+  const [pushConfig, setPushConfig] = useState(null);
+  const [pushPending, setPushPending] = useState(false);
+  const [pushNotice, setPushNotice] = useState('');
   const [clientId, setClientId] = useState('');
   const googleButton = useRef(null);
   const [online, setOnline] = useState(false);
@@ -137,6 +141,29 @@ export default function App() {
     return () => window.removeEventListener('storage', changed);
   }, []);
 
+  useEffect(() => {
+    if (!user) { setPushConfig(null); return; }
+    let active = true;
+    pushRequest('/config').then((config) => { if (active) setPushConfig(config); }).catch(() => { if (active) setPushConfig(null); });
+    return () => { active = false; };
+  }, [user]);
+
+  async function notificationAction(test = false) {
+    if (pushPending) return;
+    setPushPending(true);
+    try {
+      if (test) {
+        const result = await pushRequest('/test', { method: 'POST' });
+        setPushNotice(result.sent ? `Передано push-сервису: ${result.sent}. Ошибок: ${result.failed}.`
+          : result.failed ? 'Не удалось отправить уведомление. Повторите попытку.' : 'Нет действующих подписок. Нажмите Enable notifications на нужном устройстве.');
+      } else {
+        await enableNotifications(pushConfig, user.id);
+        setPushNotice('Уведомления включены на этом устройстве.');
+      }
+    } catch (error) { setPushNotice(error.message); }
+    finally { setPushPending(false); setMenuAnchor(null); }
+  }
+
   async function switchAccount() {
     if (switching) return;
     setSwitching(true);
@@ -144,6 +171,7 @@ export default function App() {
       const path = accountActions.canReturnToMyAccount ? 'return-to-account' : 'switch-test-user';
       const response = await apiFetch(`/api/auth/${path}`, { method: 'POST' });
       if (!response.ok) throw new Error((await response.json()).error || 'Не удалось переключить аккаунт.');
+      await clearDeviceNotifications();
       // Cookies are shared by tabs in this browser, but never by other devices.
       // No identity or tokens are stored in localStorage: only a reload signal.
       try { localStorage.setItem('connect:account-changed', crypto.randomUUID()); } catch { /* Storage may be disabled. */ }
@@ -155,6 +183,8 @@ export default function App() {
     try {
       const response = await apiFetch('/api/auth/logout', { method: 'POST' });
       if (!response.ok) throw new Error();
+      await clearDeviceNotifications();
+      setPushNotice('');
       setCallNotice(null);
       setMissed({ revision: -1, calls: [] }); setMissedOpen(false);
       setMenuAnchor(null); setProfileOpen(false); setAddContactOpen(false); setUser(null); setOnline(false); setDesktop({ contacts: [], folders: [], revision: null }); setCreateFolderOpen(false); setCall(idleCall); setError('');
@@ -204,9 +234,12 @@ export default function App() {
               </Box>
               <Divider />
               <MenuItem onClick={() => { setMenuAnchor(null); setProfileOpen(true); }}>My profile</MenuItem>
+              <MenuItem disabled={pushPending || switching} onClick={() => notificationAction()}>Enable notifications</MenuItem>
               {(accountActions.canSwitchToTestUser || accountActions.canReturnToMyAccount) &&
-                <MenuItem disabled={switching} onClick={switchAccount}>{accountActions.canReturnToMyAccount ? 'Return to My Account' : 'Switch to Test User'}</MenuItem>}
-              <MenuItem onClick={logout}>Sign out</MenuItem>
+                <MenuItem disabled={pushPending || switching} onClick={() => notificationAction(true)}>Send test notification</MenuItem>}
+              {(accountActions.canSwitchToTestUser || accountActions.canReturnToMyAccount) &&
+                <MenuItem disabled={switching || pushPending} onClick={switchAccount}>{accountActions.canReturnToMyAccount ? 'Return to My Account' : 'Switch to Test User'}</MenuItem>}
+              <MenuItem disabled={switching || pushPending} onClick={logout}>Sign out</MenuItem>
             </Menu>
           </Box>
         </Toolbar>
@@ -266,6 +299,9 @@ export default function App() {
         action={<IconButton size="small" color="inherit" aria-label="Close notification" onClick={() => setCallNotice(null)}>
           <SvgIcon fontSize="small"><path d="m18.3 5.71-1.41-1.42L12 9.17 7.11 4.29 5.7 5.71 10.59 10.6 5.7 15.49l1.41 1.42L12 12.02l4.89 4.89 1.41-1.42-4.89-4.89z" /></SvgIcon>
         </IconButton>} />
+      <Snackbar open={Boolean(pushNotice)} autoHideDuration={6000} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        message={pushNotice} onClose={(_, reason) => { if (reason !== 'clickaway') setPushNotice(''); }}
+        action={<IconButton size="small" color="inherit" aria-label="Close notification status" onClick={() => setPushNotice('')}>×</IconButton>} />
     </>
   );
 }

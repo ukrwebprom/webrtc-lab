@@ -11,6 +11,8 @@ for (const [index, name] of ['Alice', 'Bob', 'Charlie', 'Dana', 'Evan'].entries(
   for (const value of [token, String(id).repeat(63) + 'a']) auth.db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(createHash('sha256').update(value).digest('hex'), id, Date.now() + 3600000);
 }
 auth.db.prepare('UPDATE sessions SET email_verified = 1 WHERE user_id = 1').run();
+auth.db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, email_verified) VALUES (?, 1, ?, 1)')
+  .run(createHash('sha256').update('1'.repeat(62) + 'bb').digest('hex'), Date.now() + 3600000);
 auth.db.close();
 process.env.SQLITE_PATH = path;
 process.env.TEST_USER_OWNER_EMAIL = '1@example.test';
