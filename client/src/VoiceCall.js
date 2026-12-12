@@ -11,10 +11,11 @@ export const idleCall = { status: 'Disconnected', peer: null, busy: false, incom
 
 // One controller per Socket.IO connection, independent of React renders.
 export class VoiceCall {
-  constructor(socket, audio, onChange) {
+  constructor(socket, audio, onChange, ringtone = null) {
     this.socket = socket;
     this.audio = audio;
     this.onChange = onChange;
+    this.ringtone = ringtone;
     this.state = { ...idleCall };
     this.current = null;
     this.handlers = {
@@ -58,6 +59,7 @@ export class VoiceCall {
     const call = { id, peer, incoming, candidates: [], signals: Promise.resolve() };
     this.current = call;
     this.update({ ...idleCall, peer, incoming, busy: true, status: 'Calling' });
+    if (incoming) this.ringtone?.start();
     this.deadline(call, 35000);
     return call;
   }
@@ -82,6 +84,7 @@ export class VoiceCall {
   async accept() {
     const call = this.current;
     if (!call?.incoming || call.accepted) return;
+    this.ringtone?.stop();
     call.accepted = true;
     this.update({ status: 'Connecting', incoming: false });
     this.deadline(call, 45000);
@@ -205,6 +208,7 @@ export class VoiceCall {
   }
 
   finish(message = 'Звонок завершён.', notify = true) {
+    this.ringtone?.stop();
     const call = this.current;
     if (!call) return;
     this.current = null;
@@ -225,6 +229,7 @@ export class VoiceCall {
 
   dispose() {
     this.finish();
+    this.ringtone?.dispose();
     for (const [event, handler] of Object.entries(this.handlers)) this.socket.off(event, handler);
   }
 }

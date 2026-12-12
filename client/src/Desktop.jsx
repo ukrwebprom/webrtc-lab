@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Box from '@mui/material/Box';
-import Avatar from '@mui/material/Avatar';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import IconButton from '@mui/material/IconButton';
@@ -13,7 +12,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import TextField from '@mui/material/TextField';
-import { Photo, contactRequest, initials } from './Contacts.jsx';
+import { Photo, contactRequest } from './Contacts.jsx';
 import { useDesktopSort } from './useDesktopSort.js';
 
 export function FolderIcon({ highlighted = false }) {
@@ -158,21 +157,24 @@ export function ContactDesktop({ contacts, folders, revision, onSnapshot, online
         <MenuItem key="remove" disabled={!online || busy} onClick={() => menuAction(() => contactRequest(`/${selected.id}`, { method: 'DELETE' }))}>Remove contact</MenuItem>,
       ]}
     </Menu>
-    <Dialog open={Boolean(target)} onClose={() => setCallContact(null)} aria-labelledby="confirm-call-title"
-      slotProps={{ paper: { sx: { position: 'relative', bgcolor: '#2d2d2d', color: '#fff', borderRadius: '24px', width: 390, maxWidth: 'calc(100% - 32px)', m: 2 } } }}>
-      {target && <Box sx={{ minHeight: 390, px: 3, py: 5, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 3 }}>
-        <IconButton aria-label="Close" onClick={() => setCallContact(null)} sx={{ position: 'absolute', right: 12, top: 12, color: '#ddd' }}>
-          <SvgIcon><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" /></SvgIcon>
-        </IconButton>
-        <Avatar src={target.avatarUrl || undefined} alt={target.name} slotProps={{ img: { referrerPolicy: 'no-referrer' } }}
-          sx={{ width: 120, height: 120, bgcolor: '#89a2b2', color: '#fff', fontSize: 36, border: '3px solid #27ae70' }}>{initials(target.name)}</Avatar>
-        <Box component="h2" id="confirm-call-title" sx={{ m: 0, textAlign: 'center', fontSize: 26, overflowWrap: 'anywhere' }}>Call to {target.name}</Box>
-        <IconButton aria-label={`Call ${target.name}`} disabled={!online || !target.online || !target.socketId || callBusy || busy}
-          onClick={() => { onCall({ id: target.socketId, name: target.name }); setCallContact(null); }}
-          sx={{ width: 80, height: 80, bgcolor: '#22a768', color: '#fff', '&:hover': { bgcolor: '#168a54' }, '&.Mui-disabled': { bgcolor: '#59645d', color: '#b7bdb9' } }}>
-          <SvgIcon sx={{ fontSize: 34 }}><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z" /></SvgIcon>
-        </IconButton>
-      </Box>}
+    <Dialog open={Boolean(target)} onClose={() => setCallContact(null)} fullWidth maxWidth="xs" aria-labelledby="confirm-call-title">
+      {target && <>
+        <DialogTitle id="confirm-call-title" sx={{ overflowWrap: 'anywhere' }}>Call to {target.name}</DialogTitle>
+        <DialogContent>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, pt: 1 }}>
+            <Photo contact={target} />
+            <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+              <Box sx={{ fontWeight: 600 }}>{target.name}</Box>
+              <Box sx={{ color: '#60646c', fontSize: 14 }}>{target.online ? 'Online' : 'Offline'}</Box>
+            </Box>
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setCallContact(null)}>Cancel</Button>
+          <Button aria-label={`Call ${target.name}`} disabled={!online || !target.online || !target.socketId || callBusy || busy}
+            onClick={() => { onCall({ id: target.socketId, name: target.name }); setCallContact(null); }}>Call</Button>
+        </DialogActions>
+      </>}
     </Dialog>
     {rename && <FolderDialog folder={rename} revision={revision} onClose={() => setRename(null)} onSnapshot={onSnapshot} />}
   </>;

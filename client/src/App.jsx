@@ -19,6 +19,7 @@ import SvgIcon from '@mui/material/SvgIcon';
 import { AddContactDialog } from './Contacts.jsx';
 import { ContactDesktop, FolderDialog } from './Desktop.jsx';
 import { VoiceCall, idleCall } from './VoiceCall.js';
+import { Ringtone } from './Ringtone.js';
 
 export default function App() {
   const socketRef = useRef(null);
@@ -72,7 +73,7 @@ export default function App() {
     if (!user) return;
     const socket = io(socketUrl, { autoConnect: false, withCredentials: true });
     socketRef.current = socket;
-    const voice = new VoiceCall(socket, audioRef.current, setCall);
+    const voice = new VoiceCall(socket, audioRef.current, setCall, new Ringtone());
     voiceRef.current = voice;
     socket.on('connect', () => {
       setOnline(true);

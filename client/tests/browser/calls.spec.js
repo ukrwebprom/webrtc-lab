@@ -34,6 +34,13 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
   for (const context of contexts) await context.addInitScript(() => {
     window.testPeers = [];
     window.testStreams = [];
+    window.testRingtones = [];
+    const NativeAudio = window.Audio;
+    window.Audio = function (src) {
+      const audio = new NativeAudio(src);
+      if (src === '/sounds/ringtone.mp3') window.testRingtones.push(audio);
+      return audio;
+    };
     const NativePeer = window.RTCPeerConnection;
     window.RTCPeerConnection = class extends NativePeer {
       constructor(config) { super(config); window.testPeers.push(this); }
@@ -58,9 +65,13 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     await expect(alice.getByRole('button', { name: 'Call Alice', exact: true })).toHaveCount(0);
     await callContact(alice, 'Bob');
     await expect(bob.getByRole('heading', { name: 'Входящий звонок: Alice' })).toBeVisible();
+    await expect.poll(() => bob.evaluate(() => window.testRingtones.some((audio) => !audio.paused && audio.currentTime > 0 && audio.loop))).toBe(true);
+    expect(await alice.evaluate(() => window.testRingtones.every((audio) => audio.paused))).toBe(true);
+    expect(await bob.evaluate(() => window.testRingtones.filter((audio) => !audio.paused).length)).toBe(1);
     await callContact(charlie, 'Bob');
     await expect(charlie.getByText('Пользователь уже участвует в звонке.')).toBeVisible();
     await bob.getByRole('button', { name: 'Accept', exact: true }).click();
+    expect(await bob.evaluate(() => window.testRingtones.every((audio) => audio.paused && audio.currentTime === 0))).toBe(true);
     for (const page of [alice, bob]) {
       await expect(page.getByText('Connected', { exact: true })).toBeVisible({ timeout: 20000 });
       await expect.poll(() => page.evaluate(async () => {
@@ -83,6 +94,11 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     await callContact(alice, 'Bob');
     await bob.getByRole('button', { name: 'Decline', exact: true }).click();
     await expect(alice.getByText('Звонок отклонён.')).toBeVisible();
+    expect(await bob.evaluate(() => window.testRingtones.every((audio) => audio.paused && audio.currentTime === 0))).toBe(true);
+    await callContact(alice, 'Bob');
+    await expect(bob.getByRole('button', { name: 'Accept', exact: true })).toBeVisible();
+    await alice.getByRole('button', { name: 'Hang up', exact: true }).click();
+    await expect.poll(() => bob.evaluate(() => window.testRingtones.every((audio) => audio.paused && audio.currentTime === 0))).toBe(true);
     await callContact(bob, 'Alice');
     await alice.getByRole('button', { name: 'Accept', exact: true }).click();
     await expect(bob.getByText('Connected', { exact: true })).toBeVisible({ timeout: 20000 });

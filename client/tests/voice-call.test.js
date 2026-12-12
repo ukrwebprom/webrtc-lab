@@ -37,14 +37,15 @@ function setup(t, getUserMedia) {
   };
   const socket = new Socket();
   const audio = { play: async () => {}, pause() {}, srcObject: null };
-  const voice = new VoiceCall(socket, audio, () => {});
+  const ringtone = { playing: false, starts: 0, start() { this.playing = true; this.starts++; }, stop() { this.playing = false; }, dispose() { this.disposed = true; } };
+  const voice = new VoiceCall(socket, audio, () => {}, ringtone);
   t.after(() => {
     voice.dispose();
     Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
     globalThis.RTCPeerConnection = oldPeer;
   });
   socket.receive('call:incoming', { callId: 'one', peer: { id: 'alice', name: 'Alice' } });
-  return { socket, voice, stream, track, peers, audio };
+  return { socket, voice, stream, track, peers, audio, ringtone };
 }
 
 test('early ICE is queued, drained after SDP and stale signals are ignored', async (t) => {
@@ -70,14 +71,37 @@ test('early ICE is queued, drained after SDP and stale signals are ignored', asy
 test('hangup during permission prompt stops the stream when it eventually arrives', async (t) => {
   let resolve;
   const pending = new Promise((done) => { resolve = done; });
-  const { voice, stream, track, peers, socket } = setup(t, () => pending);
+  const { voice, stream, track, peers, socket, ringtone } = setup(t, () => pending);
+  assert.equal(ringtone.playing, true);
   const accepting = voice.accept();
+  assert.equal(ringtone.playing, false);
   voice.finish();
   resolve(stream);
   await accepting;
   assert.equal(track.stopped, true);
   assert.equal(peers.length, 0);
   assert.equal(socket.sent.some(({ event }) => event === 'call:accept'), false);
+});
+
+test('incoming ringtone stops on decline, cancellation, disconnect and disposal; outgoing calls stay silent', (t) => {
+  const { voice, socket, ringtone } = setup(t);
+  socket.receive('call:incoming', { callId: 'duplicate', peer: { id: 'bob' } });
+  assert.equal(ringtone.starts, 1);
+  voice.decline();
+  assert.equal(ringtone.playing, false);
+  for (const event of ['call:ended', 'disconnect']) {
+    socket.receive('call:incoming', { callId: 'next', peer: { id: 'alice' } });
+    assert.equal(ringtone.playing, true);
+    socket.receive(event, { callId: 'next', reason: 'ended' });
+    assert.equal(ringtone.playing, false);
+  }
+  voice.start({ id: 'alice', name: 'Alice' });
+  assert.equal(ringtone.playing, false);
+  voice.finish();
+  socket.receive('call:incoming', { callId: 'last', peer: { id: 'alice' } });
+  voice.dispose();
+  assert.equal(ringtone.playing, false);
+  assert.equal(ringtone.disposed, true);
 });
 
 test('microphone denial releases call reservation and disconnect cleans resources', async (t) => {
