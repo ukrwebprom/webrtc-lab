@@ -1,11 +1,12 @@
 // Call reservations are synchronous: even simultaneous requests cannot double-book a user.
-export function registerCalls(io, users) {
+export function registerCalls(io, users, missed) {
   const calls = new Map();
   const busy = new Map();
 
   function end(call, reason) {
     clearTimeout(call.timer);
     calls.delete(call.id);
+    if (call.phase === 'ringing' && reason !== 'declined') missed?.record(call.id, call.callerUserId, call.calleeUserId, call.createdAt);
     for (const id of [call.caller, call.callee]) {
       busy.delete(id);
       io.to(id).emit('call:ended', { callId: call.id, reason });
@@ -20,14 +21,21 @@ export function registerCalls(io, users) {
       const call = calls.get(callId);
       return call && busy.get(socket.id) === callId ? call : null;
     };
-    on('call:start', ({ callId, targetId }) => {
+    on('call:start', ({ callId, targetId, targetUserId }) => {
       if (typeof callId !== 'string' || !callId || callId.length > 100) return;
       const reject = (reason) => socket.emit('call:ended', { callId, reason });
       if (busy.get(socket.id) === callId) return;
       if (busy.has(socket.id)) return reject('busy');
+      const callerUserId = users.get(socket.id)?.userId;
+      if (targetUserId !== undefined) {
+        if (!missed?.userExists(targetUserId) || targetUserId === callerUserId) return reject('unavailable');
+        targetId = [...users].find(([, user]) => user.userId === targetUserId)?.[0];
+        if (!targetId) { missed.record(callId, callerUserId, targetUserId); return reject('unavailable'); }
+      }
       if (calls.has(callId) || targetId === socket.id || !users.has(targetId)) return reject('unavailable');
-      if (busy.has(targetId)) return reject('busy');
-      const call = { id: callId, caller: socket.id, callee: targetId, phase: 'ringing' };
+      const calleeUserId = users.get(targetId)?.userId;
+      if (busy.has(targetId)) { missed?.record(callId, callerUserId, calleeUserId); return reject('busy'); }
+      const call = { id: callId, caller: socket.id, callee: targetId, phase: 'ringing', callerUserId, calleeUserId, createdAt: Date.now() };
       calls.set(callId, call);
       busy.set(socket.id, callId);
       busy.set(targetId, callId);

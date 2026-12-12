@@ -80,7 +80,7 @@ export class VoiceCall {
       return;
     }
     const call = this.begin(crypto.randomUUID(), peer, false);
-    this.socket.emit('call:start', { callId: call.id, targetId: peer.id });
+    this.socket.emit('call:start', { callId: call.id, targetId: peer.id, targetUserId: peer.userId });
   }
 
   async accept() {

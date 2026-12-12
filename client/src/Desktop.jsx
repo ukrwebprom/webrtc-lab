@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Box from '@mui/material/Box';
+import Badge from '@mui/material/Badge';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import IconButton from '@mui/material/IconButton';
@@ -50,7 +51,7 @@ export function FolderDialog({ folder, revision, onClose, onSnapshot }) {
   </Dialog>;
 }
 
-export function ContactDesktop({ contacts, folders, revision, onSnapshot, online, callBusy, onCall, onError, onAddContact, onCreateFolder }) {
+export function ContactDesktop({ contacts, folders, missedCalls = [], revision, onSnapshot, online, callBusy, onCall, onError, onAddContact, onCreateFolder }) {
   const [folderId, setFolderId] = useState(null);
   const [menu, setMenu] = useState(null);
   const [selectedKey, setSelectedKey] = useState(null);
@@ -98,7 +99,10 @@ export function ContactDesktop({ contacts, folders, revision, onSnapshot, online
     finally { setBusy(false); }
   }
   const artwork = (item, overlay = false) => <>
-    {item.type === 'folder' ? <FolderIcon highlighted={!overlay && sorting.drag?.folder?.id === item.id} /> : <Photo contact={item} presence />}
+    <Badge color="error" badgeContent={missedCalls.filter((call) => item.type === 'folder'
+      ? contacts.some((contact) => contact.folderId === item.id && contact.id === call.callerId) : call.callerId === item.id).length}>
+      {item.type === 'folder' ? <FolderIcon highlighted={!overlay && sorting.drag?.folder?.id === item.id} /> : <Photo contact={item} presence />}
+    </Badge>
     <Box component="span" title={item.name} className="desktop-name">{item.name}</Box>
   </>;
   return <>
@@ -152,7 +156,7 @@ export function ContactDesktop({ contacts, folders, revision, onSnapshot, online
         <MenuItem key="rename" disabled={!online || busy} onClick={() => { setRename(selected); setMenu(null); }}>Rename folder</MenuItem>,
         <MenuItem key="delete" disabled={!online || busy} onClick={() => menuAction(() => change(`/folders/${selected.id}`, 'DELETE'))}>Delete folder</MenuItem>,
       ] : [
-        <MenuItem key="call" disabled={!online || !selected?.online || !selected?.socketId || callBusy || busy} onClick={() => openItem(selected)}>Call</MenuItem>,
+        <MenuItem key="call" disabled={!online || callBusy || busy} onClick={() => openItem(selected)}>Call</MenuItem>,
         scope !== null && <MenuItem key="out" disabled={!online || busy} onClick={() => menuAction(() => change(`/${selected.id}/folder`, 'PATCH', { folderId: null }))}>Move to desktop</MenuItem>,
         <MenuItem key="remove" disabled={!online || busy} onClick={() => menuAction(() => contactRequest(`/${selected.id}`, { method: 'DELETE' }))}>Remove contact</MenuItem>,
       ]}
@@ -171,8 +175,8 @@ export function ContactDesktop({ contacts, folders, revision, onSnapshot, online
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setCallContact(null)}>Cancel</Button>
-          <Button aria-label={`Call ${target.name}`} disabled={!online || !target.online || !target.socketId || callBusy || busy}
-            onClick={() => { onCall({ id: target.socketId, name: target.name }); setCallContact(null); }}>Call</Button>
+          <Button aria-label={`Call ${target.name}`} disabled={!online || callBusy || busy}
+            onClick={() => { onCall({ id: target.socketId, userId: target.id, name: target.name }); setCallContact(null); }}>Call</Button>
         </DialogActions>
       </>}
     </Dialog>

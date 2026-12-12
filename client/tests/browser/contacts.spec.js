@@ -45,7 +45,7 @@ test('personal desktop, exact search, offline contacts, presence and removal', a
     await page.screenshot({ path: testInfo.outputPath('mobile.png') });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await offline.click({ button: 'right' });
-    await expect(page.getByRole('menuitem', { name: 'Call', exact: true })).toBeDisabled();
+    await expect(page.getByRole('menuitem', { name: 'Call', exact: true })).toBeEnabled();
     await page.keyboard.press('Escape');
     await page.reload();
     await expect(offline).toBeVisible();

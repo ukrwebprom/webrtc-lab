@@ -106,7 +106,7 @@ test('mouse selection, confirmation and touch long press', async ({ browser }) =
     await contact.dblclick();
     const dialog = page.getByRole('dialog', { name: 'Call to Alice' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Call Alice' })).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Call Alice' })).toBeEnabled();
     await page.keyboard.press('Escape');
     await expect(dialog).not.toBeVisible();
     await contact.click({ button: 'right' });

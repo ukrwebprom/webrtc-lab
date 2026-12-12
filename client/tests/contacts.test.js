@@ -94,6 +94,11 @@ test('contacts preserve users, remain private and survive restart; presence hand
     await until(() => alice.contacts[0].socketId === null);
     assert.equal(alice.contacts[0].online, true, 'last socket loss has a grace period');
     assert.equal(alice.contacts[0].socketId, null);
+    const offlineAttempt = once(alice, 'call:ended');
+    alice.emit('call:start', { callId: 'persistent-offline-attempt', targetUserId: 2 });
+    await offlineAttempt;
+    assert.equal((await fetch(`${base}/api/missed-calls`)).status, 401);
+    assert.equal((await fetch(`${base}/api/missed-calls/read`, { method: 'POST', headers: { Cookie: cookie(2), Origin: 'https://foreign.example', 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [] }) })).status, 403);
     for (const [path, method, body] of [
       ['/desktop', 'GET'], ['/desktop/order', 'PUT', { items: [], revision: 0 }],
       ['/folders', 'POST', { name: 'Private' }], ['/folders/1', 'PATCH', { name: 'Private' }],
@@ -116,6 +121,9 @@ test('contacts preserve users, remain private and survive restart; presence hand
     await stop();
     await start();
     const restored = await (await request(1)).json();
+    const unread = await (await fetch(`${base}/api/missed-calls`, { headers: { Cookie: cookie(2) } })).json();
+    assert.equal(unread.calls[0].callId, 'persistent-offline-attempt');
+    assert.equal(unread.calls[0].callerId, 1);
     assert.equal(restored.contacts.length, 1);
     assert.equal(restored.contacts[0].connectId, '10000002');
     assert.equal(restored.contacts[0].online, false);

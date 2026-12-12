@@ -17,6 +17,8 @@ import DialogActions from '@mui/material/DialogActions';
 import Button from '@mui/material/Button';
 import SvgIcon from '@mui/material/SvgIcon';
 import Snackbar from '@mui/material/Snackbar';
+import Badge from '@mui/material/Badge';
+import { MissedCalls } from './MissedCalls.jsx';
 import { AddContactDialog } from './Contacts.jsx';
 import { ContactDesktop, FolderDialog } from './Desktop.jsx';
 import { VoiceCall, idleCall, isIncomingCall } from './VoiceCall.js';
@@ -28,6 +30,9 @@ export default function App() {
   const voiceRef = useRef(null);
   const audioRef = useRef(null);
   const [call, setCall] = useState(idleCall);
+  const [missed, setMissed] = useState({ revision: -1, calls: [] });
+  const [missedOpen, setMissedOpen] = useState(false);
+  function updateMissed(value) { setMissed((old) => value.revision >= old.revision ? value : old); }
   const [callNotice, setCallNotice] = useState(null);
   const noticeId = useRef(0);
   const [elapsed, setElapsed] = useState(0);
@@ -92,6 +97,7 @@ export default function App() {
     });
     socket.on('contacts:update', setContacts);
     socket.on('desktop:update', onSnapshot);
+    socket.on('missed:update', updateMissed);
     socket.on('disconnect', () => {
       setOnline(false);
     });
@@ -150,6 +156,7 @@ export default function App() {
       const response = await apiFetch('/api/auth/logout', { method: 'POST' });
       if (!response.ok) throw new Error();
       setCallNotice(null);
+      setMissed({ revision: -1, calls: [] }); setMissedOpen(false);
       setMenuAnchor(null); setProfileOpen(false); setAddContactOpen(false); setUser(null); setOnline(false); setDesktop({ contacts: [], folders: [], revision: null }); setCreateFolderOpen(false); setCall(idleCall); setError('');
     } catch { setError('Не удалось выйти из аккаунта.'); }
   }
@@ -165,11 +172,16 @@ export default function App() {
           <Typography component="h1" sx={{ fontSize: 18, fontWeight: 600, fontFamily: 'inherit' }}>
             Connect
           </Typography>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.5, sm: 1.5 } }}>
-            <IconButton aria-label="Add contact" title="Add contact" onClick={() => setAddContactOpen(true)} disabled={!online}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0, sm: 1.5 } }}>
+            <IconButton size="small" aria-label="Missed calls" title="Missed calls" onClick={() => setMissedOpen(true)}>
+              <Badge badgeContent={missed.calls.length} color="error">
+                <SvgIcon><path d="M6.5 3H3v3.5l3.5 3.5 4-4L9.1 4.6 6.5 7.2V3zM12 12c-3.6 0-7.1 1.4-9.8 4a1 1 0 0 0 0 1.4l2.5 2.5a1 1 0 0 0 1.4 0l1.8-1.8v-3a13 13 0 0 1 8.2 0v3l1.8 1.8a1 1 0 0 0 1.4 0l2.5-2.5a1 1 0 0 0 0-1.4A14 14 0 0 0 12 12z" /></SvgIcon>
+              </Badge>
+            </IconButton>
+            <IconButton size="small" aria-label="Add contact" title="Add contact" onClick={() => setAddContactOpen(true)} disabled={!online}>
               <SvgIcon><path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" /></SvgIcon>
             </IconButton>
-            <IconButton aria-label="Create folder" title="Create folder" disabled={!online || revision === null} onClick={() => setCreateFolderOpen(true)}>
+            <IconButton size="small" aria-label="Create folder" title="Create folder" disabled={!online || revision === null} onClick={() => setCreateFolderOpen(true)}>
               <SvgIcon><path d="M10 4H2v16h20V6H12l-2-2zm8 10h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z" /></SvgIcon>
             </IconButton>
             <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, fontSize: 14,
@@ -214,7 +226,7 @@ export default function App() {
       <main className="desktop">
         {error && <p className="error" role="alert">{error}</p>}
         <audio ref={audioRef} autoPlay playsInline />
-        <ContactDesktop contacts={contacts} folders={folders} revision={revision} onSnapshot={onSnapshot} online={online} callBusy={call.busy}
+        <ContactDesktop contacts={contacts} folders={folders} missedCalls={missed.calls} revision={revision} onSnapshot={onSnapshot} online={online} callBusy={call.busy}
           onCall={(peer) => voiceRef.current?.start(peer)} onError={setError}
           onAddContact={() => setAddContactOpen(true)} onCreateFolder={() => setCreateFolderOpen(true)} />
         {call.peer && call.busy && !isIncomingCall(call) && (
@@ -243,6 +255,8 @@ export default function App() {
           </section>
         )}
       </main>
+      {missedOpen && <MissedCalls onClose={() => setMissedOpen(false)} onUpdate={updateMissed} online={online} callBusy={call.busy}
+        onCall={(peer) => voiceRef.current?.start(peer)} />}
       {isIncomingCall(call) && <IncomingCallDialog peer={call.peer}
         onAccept={() => voiceRef.current?.accept()} onDecline={() => voiceRef.current?.decline()} />}
       <Snackbar key={callNotice?.id} open={Boolean(callNotice)} autoHideDuration={4000}

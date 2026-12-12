@@ -7,6 +7,7 @@ import { registerCalls } from './calls.js';
 import { createAuth } from './auth.js';
 import { createContacts } from './contacts.js';
 import { createPresence } from './presence.js';
+import { createMissedCalls } from './missed-calls.js';
 
 // Load the repository's local settings regardless of the launch directory.
 // Existing environment variables take precedence; production uses systemd's EnvironmentFile.
@@ -22,16 +23,18 @@ const clientDist = fileURLToPath(new URL('../../client/dist/', import.meta.url))
 if (process.env.NODE_ENV === 'production' && !existsSync(new URL('../../client/dist/index.html', import.meta.url))) throw new Error('Client build is missing. Run: npm --prefix client run build');
 const auth = createAuth({ dbPath: process.env.SQLITE_PATH || 'connect.sqlite', clientId: process.env.GOOGLE_CLIENT_ID, secure: process.env.NODE_ENV === 'production', testUserOwnerEmail: process.env.TEST_USER_OWNER_EMAIL });
 const users = new Map();
-const registerCallHandlers = registerCalls(io, users);
+const missed = createMissedCalls({ auth, io });
+const registerCallHandlers = registerCalls(io, users, missed);
 const presence = createPresence(users, () => contacts.broadcast());
 const contacts = createContacts({ auth, io, users, presence });
 app.use(express.json({ limit: '24kb' }));
 // Reject cross-origin state-changing requests; same-origin fetch supplies this header.
-app.use(['/api/auth', '/api/contacts'], (req, res, next) => {
+app.use(['/api/auth', '/api/contacts', '/api/missed-calls'], (req, res, next) => {
   if (req.method !== 'GET' && req.get('origin') !== `${req.get('x-forwarded-proto') || req.protocol}://${req.get('host')}`) return res.sendStatus(403);
   next();
 });
 app.use('/api/contacts', contacts.router);
+app.use('/api/missed-calls', missed.router);
 app.get('/api/auth/config', (req, res) => res.json({ clientId: process.env.GOOGLE_CLIENT_ID || '' }));
 app.get('/api/auth/session', (req, res) => res.set('Cache-Control', 'no-store').json(auth.sessionView(auth.session(req))));
 for (const [path, returning] of [['switch-test-user', false], ['return-to-account', true]]) {
@@ -67,6 +70,7 @@ io.on('connection', (socket) => {
     next();
   });
   registerCallHandlers(socket);
+  socket.emit('missed:update', missed.snapshot(socket.data.user.id));
   socket.on('disconnect', () => { clearInterval(expiryTimer); users.delete(socket.id); presence.disconnect(socket.data.user.id); });
   presence.connect(socket.data.user.id);
 });
