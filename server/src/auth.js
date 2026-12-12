@@ -4,12 +4,29 @@ import { OAuth2Client } from 'google-auth-library';
 
 const lifetime = 30 * 24 * 60 * 60 * 1000;
 const hash = (value) => createHash('sha256').update(value).digest('hex');
-export function createAuth({ dbPath, clientId, verifyToken, secure = false }) {
+export function createAuth({ dbPath, clientId, verifyToken, secure = false, testUserOwnerEmail = '' }) {
   const db = new DatabaseSync(dbPath);
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;
     CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, google_id TEXT NOT NULL UNIQUE, connect_id INTEGER NOT NULL UNIQUE, email TEXT NOT NULL, display_name TEXT NOT NULL, avatar_url TEXT NOT NULL, created_at TEXT NOT NULL, last_login_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);`);
+  const fields = db.prepare('PRAGMA table_info(sessions)').all().map((field) => field.name);
+  if (!fields.includes('original_user_id')) db.exec('ALTER TABLE sessions ADD COLUMN original_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE');
+  if (!fields.includes('email_verified')) db.exec('ALTER TABLE sessions ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0');
+  const ownerEmail = testUserOwnerEmail.trim().toLowerCase();
+  const testGoogleId = 'local:connect-test-user';
+  let testUser = db.prepare('SELECT * FROM users WHERE google_id = ?').get(testGoogleId);
+  if (ownerEmail && !testUser) {
+    for (;;) {
+      try {
+        const now = new Date().toISOString();
+        db.prepare('INSERT INTO users (google_id, connect_id, email, display_name, avatar_url, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(testGoogleId, randomInt(10000000, 100000000), '', 'Test User', '/avatars/test-user.svg', now, now);
+        break;
+      } catch (error) { if (!error.message.includes('users.connect_id')) throw error; }
+    }
+    testUser = db.prepare('SELECT * FROM users WHERE google_id = ?').get(testGoogleId);
+  }
   const google = new OAuth2Client(clientId);
   const verify = verifyToken || (async (token) => (await google.verifyIdToken({ idToken: token, audience: clientId })).getPayload());
   const publicUser = (row) => row && ({ id: row.id, connectId: String(row.connect_id), name: row.display_name, avatarUrl: row.avatar_url });
@@ -17,15 +34,22 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false }) {
     const match = /(?:^|;\s*)connect_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '');
     if (!match) return null;
     const tokenHash = hash(match[1]);
-    const row = db.prepare('SELECT users.*, sessions.expires_at FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = ? AND expires_at > ?').get(tokenHash, Date.now());
-    return row ? { user: publicUser(row), tokenHash, expiresAt: row.expires_at } : null;
+    const row = db.prepare('SELECT users.*, sessions.expires_at, sessions.original_user_id, sessions.email_verified FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = ? AND expires_at > ?').get(tokenHash, Date.now());
+    if (!row) return null;
+    const owner = row.original_user_id ? db.prepare('SELECT * FROM users WHERE id = ?').get(row.original_user_id) : row;
+    const permitted = Boolean(ownerEmail && row.email_verified && owner?.email.toLowerCase() === ownerEmail && owner.google_id !== testGoogleId);
+    // A removed permission must also revoke access to an already switched session.
+    if (row.google_id === testGoogleId && (!row.original_user_id || !permitted)) return null;
+    return { user: publicUser(row), tokenHash, expiresAt: row.expires_at, originalUserId: row.original_user_id,
+      emailVerified: row.email_verified, canSwitchToTestUser: permitted && !row.original_user_id,
+      canReturnToMyAccount: permitted && Boolean(row.original_user_id) };
   }
   const cookieOptions = { httpOnly: true, secure, sameSite: 'lax', path: '/', maxAge: lifetime };
   async function login(req, res) {
     if (!clientId || typeof req.body?.credential !== 'string' || req.body.credential.length > 20000) return res.status(400).json({ error: 'Invalid credential' });
     let profile;
     try { profile = await verify(req.body.credential); } catch { return res.status(401).json({ error: 'Invalid Google token' }); }
-    if (!profile?.sub || !profile.email || !profile.name) return res.status(401).json({ error: 'Incomplete Google profile' });
+    if (!profile?.sub || profile.sub === testGoogleId || !profile.email || !profile.name) return res.status(401).json({ error: 'Incomplete Google profile' });
     const now = new Date().toISOString();
     let user = db.prepare('SELECT * FROM users WHERE google_id = ?').get(profile.sub);
     if (user) {
@@ -46,8 +70,30 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false }) {
     if (old) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(old.tokenHash);
     const token = randomBytes(32).toString('hex');
     db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now());
-    db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(hash(token), user.id, Date.now() + lifetime);
-    res.cookie('connect_session', token, cookieOptions).json({ user: publicUser(user) });
+    db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, email_verified) VALUES (?, ?, ?, ?)').run(hash(token), user.id, Date.now() + lifetime, profile.email_verified === true ? 1 : 0);
+    res.cookie('connect_session', token, cookieOptions).json(sessionView(session({ headers: { cookie: `connect_session=${token}` } })));
+  }
+  function sessionView(current) {
+    return { user: current?.user || null, canSwitchToTestUser: Boolean(current?.canSwitchToTestUser), canReturnToMyAccount: Boolean(current?.canReturnToMyAccount) };
+  }
+  function switchAccount(req, res, returning = false) {
+    const current = session(req);
+    if (!current) { res.status(401).json({ error: 'Необходимо войти в аккаунт.' }); return null; }
+    if (!(returning ? current.canReturnToMyAccount : current.canSwitchToTestUser)) {
+      res.status(403).json({ error: 'Переключение аккаунта недоступно.' }); return null;
+    }
+    const targetId = returning ? current.originalUserId : testUser.id;
+    const token = randomBytes(32).toString('hex');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(current.tokenHash);
+      db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, original_user_id, email_verified) VALUES (?, ?, ?, ?, ?)')
+        .run(hash(token), targetId, current.expiresAt, returning ? null : current.user.id, current.emailVerified);
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+    res.cookie('connect_session', token, { ...cookieOptions, maxAge: Math.max(0, current.expiresAt - Date.now()) })
+      .json(sessionView(session({ headers: { cookie: `connect_session=${token}` } })));
+    return current;
   }
   function logout(req, res) {
     const current = session(req);
@@ -56,5 +102,5 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false }) {
     res.status(204).end();
     return current;
   }
-  return { db, session, login, logout, publicUser };
+  return { db, session, sessionView, switchAccount, login, logout, publicUser };
 }

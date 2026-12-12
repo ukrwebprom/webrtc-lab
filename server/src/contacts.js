@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { createDesktopStore } from './desktop-store.js';
 
-export function createContacts({ auth, io, users }) {
+export function createContacts({ auth, io, users, presence }) {
   const { db, publicUser } = auth;
-  const desktop = createDesktopStore(db, publicUser, users);
+  const desktop = createDesktopStore(db, publicUser, users, presence);
   const findUser = db.prepare('SELECT * FROM users WHERE connect_id = ?');
   const findContact = db.prepare('SELECT 1 FROM contacts WHERE owner_id = ? AND contact_id = ?');
   const searches = new Map();

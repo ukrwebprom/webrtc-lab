@@ -152,7 +152,7 @@ export function ContactDesktop({ contacts, folders, revision, onSnapshot, online
         <MenuItem key="rename" disabled={!online || busy} onClick={() => { setRename(selected); setMenu(null); }}>Rename folder</MenuItem>,
         <MenuItem key="delete" disabled={!online || busy} onClick={() => menuAction(() => change(`/folders/${selected.id}`, 'DELETE'))}>Delete folder</MenuItem>,
       ] : [
-        <MenuItem key="call" disabled={!online || !selected?.online || callBusy || busy} onClick={() => openItem(selected)}>Call</MenuItem>,
+        <MenuItem key="call" disabled={!online || !selected?.online || !selected?.socketId || callBusy || busy} onClick={() => openItem(selected)}>Call</MenuItem>,
         scope !== null && <MenuItem key="out" disabled={!online || busy} onClick={() => menuAction(() => change(`/${selected.id}/folder`, 'PATCH', { folderId: null }))}>Move to desktop</MenuItem>,
         <MenuItem key="remove" disabled={!online || busy} onClick={() => menuAction(() => contactRequest(`/${selected.id}`, { method: 'DELETE' }))}>Remove contact</MenuItem>,
       ]}

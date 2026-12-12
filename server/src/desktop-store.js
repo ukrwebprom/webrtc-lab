@@ -1,6 +1,6 @@
 function fail(status, message) { throw Object.assign(new Error(message), { status }); }
 
-export function createDesktopStore(db, publicUser, users) {
+export function createDesktopStore(db, publicUser, users, userPresence) {
   db.exec('BEGIN IMMEDIATE');
   try {
     db.exec(`CREATE TABLE IF NOT EXISTS contacts (
@@ -57,7 +57,7 @@ export function createDesktopStore(db, publicUser, users) {
       FROM desktop_items JOIN users ON users.id = desktop_items.contact_id
       WHERE desktop_items.owner_id = ? ORDER BY desktop_items.position, desktop_items.id`).all(owner).map((row) => ({
       ...publicUser(row), itemId: row.item_id, folderId: row.folder_id, position: row.position,
-      online: presence.has(row.id), socketId: presence.get(row.id) || null,
+      online: userPresence ? userPresence.online(row.id) : presence.has(row.id), socketId: presence.get(row.id) || null,
     }));
     return { revision: revision(owner), contacts,
       folders: entries(owner).filter((item) => item.contact_id === null).map(({ id, name, position }) => ({ id, name, position })) };

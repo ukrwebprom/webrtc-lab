@@ -16,7 +16,7 @@ test('contacts preserve users, remain private and survive restart; presence hand
   const cookie = (id) => `connect_session=${String(id).repeat(64)}`;
   for (let id = 1; id <= 3; id++) {
     auth.db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, `google-${id}`, 10000000 + id, `${id}@private.example`, `User ${id}`, '', 'created', 'login');
-    auth.db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(createHash('sha256').update(String(id).repeat(64)).digest('hex'), id, Date.now() + 3600000);
+    auth.db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(createHash('sha256').update(String(id).repeat(64)).digest('hex'), id, Date.now() + 3600000);
   }
   const originalUsers = auth.db.prepare('SELECT * FROM users ORDER BY id').all();
   auth.db.close();
@@ -26,7 +26,7 @@ test('contacts preserve users, remain private and survive restart; presence hand
   const start = async () => {
     server = spawn(process.execPath, ['src/index.js'], {
       cwd: new URL('../../server/', import.meta.url),
-      env: { ...process.env, PORT: '3105', HOST: '127.0.0.1', SQLITE_PATH: dbPath },
+      env: { ...process.env, PORT: '3105', HOST: '127.0.0.1', SQLITE_PATH: dbPath, TEST_USER_OWNER_EMAIL: '' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     await Promise.race([once(server.stdout, 'data'), once(server, 'exit').then(() => { throw new Error('Server exited'); })]);
@@ -91,7 +91,8 @@ test('contacts preserve users, remain private and survive restart; presence hand
     await until(() => alice.contacts[0].socketId === bobTab.id);
     assert.equal(alice.contacts[0].online, true);
     bobTab.disconnect();
-    await until(() => alice.contacts[0].online === false);
+    await until(() => alice.contacts[0].socketId === null);
+    assert.equal(alice.contacts[0].online, true, 'last socket loss has a grace period');
     assert.equal(alice.contacts[0].socketId, null);
     for (const [path, method, body] of [
       ['/desktop', 'GET'], ['/desktop/order', 'PUT', { items: [], revision: 0 }],

@@ -6,6 +6,7 @@ import { Server } from 'socket.io';
 import { registerCalls } from './calls.js';
 import { createAuth } from './auth.js';
 import { createContacts } from './contacts.js';
+import { createPresence } from './presence.js';
 
 // Load the repository's local settings regardless of the launch directory.
 // Existing environment variables take precedence; production uses systemd's EnvironmentFile.
@@ -19,10 +20,11 @@ const port = process.env.PORT || 3002;
 const host = process.env.HOST || '0.0.0.0';
 const clientDist = fileURLToPath(new URL('../../client/dist/', import.meta.url));
 if (process.env.NODE_ENV === 'production' && !existsSync(new URL('../../client/dist/index.html', import.meta.url))) throw new Error('Client build is missing. Run: npm --prefix client run build');
-const auth = createAuth({ dbPath: process.env.SQLITE_PATH || 'connect.sqlite', clientId: process.env.GOOGLE_CLIENT_ID, secure: process.env.NODE_ENV === 'production' });
+const auth = createAuth({ dbPath: process.env.SQLITE_PATH || 'connect.sqlite', clientId: process.env.GOOGLE_CLIENT_ID, secure: process.env.NODE_ENV === 'production', testUserOwnerEmail: process.env.TEST_USER_OWNER_EMAIL });
 const users = new Map();
 const registerCallHandlers = registerCalls(io, users);
-const contacts = createContacts({ auth, io, users });
+const presence = createPresence(users, () => contacts.broadcast());
+const contacts = createContacts({ auth, io, users, presence });
 app.use(express.json({ limit: '24kb' }));
 // Reject cross-origin state-changing requests; same-origin fetch supplies this header.
 app.use(['/api/auth', '/api/contacts'], (req, res, next) => {
@@ -31,7 +33,18 @@ app.use(['/api/auth', '/api/contacts'], (req, res, next) => {
 });
 app.use('/api/contacts', contacts.router);
 app.get('/api/auth/config', (req, res) => res.json({ clientId: process.env.GOOGLE_CLIENT_ID || '' }));
-app.get('/api/auth/session', (req, res) => res.json({ user: auth.session(req)?.user || null }));
+app.get('/api/auth/session', (req, res) => res.set('Cache-Control', 'no-store').json(auth.sessionView(auth.session(req))));
+for (const [path, returning] of [['switch-test-user', false], ['return-to-account', true]]) {
+  app.post(`/api/auth/${path}`, (req, res) => {
+    const previous = auth.switchAccount(req, res, returning);
+    if (previous) for (const socket of io.sockets.sockets.values()) {
+      if (socket.data.sessionHash === previous.tokenHash) {
+        socket.emit('session:changed');
+        socket.disconnect(true);
+      }
+    }
+  });
+}
 app.post('/api/auth/google', (req, res, next) => auth.login(req, res).catch(next));
 app.post('/api/auth/logout', (req, res) => {
   const current = auth.logout(req, res);
@@ -54,8 +67,8 @@ io.on('connection', (socket) => {
     next();
   });
   registerCallHandlers(socket);
-  socket.on('disconnect', () => { clearInterval(expiryTimer); users.delete(socket.id); contacts.broadcast(); });
-  contacts.broadcast();
+  socket.on('disconnect', () => { clearInterval(expiryTimer); users.delete(socket.id); presence.disconnect(socket.data.user.id); });
+  presence.connect(socket.data.user.id);
 });
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 app.use(express.static(clientDist));

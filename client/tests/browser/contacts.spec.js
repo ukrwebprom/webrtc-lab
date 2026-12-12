@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test('personal desktop, exact search, offline contacts, presence and removal', async ({ browser }, testInfo) => {
+  test.setTimeout(90000);
   const danaContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const evanContext = await browser.newContext();
   await danaContext.addCookies([{ name: 'connect_session', value: '4'.repeat(64), url: 'http://localhost:5174', httpOnly: true }]);
@@ -64,7 +65,8 @@ test('personal desktop, exact search, offline contacts, presence and removal', a
     await expect(page.getByRole('menuitem', { name: 'Call', exact: true })).toBeEnabled();
     await page.keyboard.press('Escape');
     await evan.close();
-    await expect(offline).toBeVisible();
+    await expect(online).toBeVisible();
+    await expect(offline).toBeVisible({ timeout: 65000 });
     await offline.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Remove contact', exact: true }).click();
     await expect(offline).not.toBeVisible();

@@ -87,10 +87,17 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     expect(await alice.evaluate(() => window.testStreams.at(-1).getAudioTracks()[0].enabled)).toBe(true);
     await alice.getByRole('button', { name: 'Hang up', exact: true }).click();
     for (const page of [alice, bob]) {
-      await expect(page.getByText('Disconnected', { exact: true })).toBeVisible();
+      await expect(page.locator('.call-panel')).not.toBeVisible();
+      await expect(page.getByText('Disconnected', { exact: true })).not.toBeVisible();
+      await expect(page.locator('.MuiSnackbar-root')).toContainText('Звонок завершён.');
       expect(await page.evaluate(() => window.testStreams.every((stream) => stream.getTracks().every((track) => track.readyState === 'ended')))).toBe(true);
       expect(await page.evaluate(() => window.testPeers.every((pc) => pc.connectionState === 'closed'))).toBe(true);
     }
+    await expect(alice.locator('.MuiSnackbar-root')).toContainText('Bob');
+    await expect(bob.locator('.MuiSnackbar-root')).toContainText('Alice');
+    await bob.getByRole('button', { name: 'Close notification' }).click();
+    await expect(bob.locator('.MuiSnackbar-root')).not.toBeVisible();
+    await expect(alice.locator('.MuiSnackbar-root')).not.toBeVisible({ timeout: 6000 });
     await callContact(alice, 'Bob');
     await bob.getByRole('button', { name: 'Decline', exact: true }).click();
     await expect(alice.getByText('Звонок отклонён.')).toBeVisible();
@@ -110,7 +117,7 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     await bob.getByRole('button', { name: 'Account menu' }).click();
     await bob.getByRole('menuitem', { name: 'Sign out' }).click();
     await expect(bob.getByRole('heading', { name: 'Connect' })).toBeVisible();
-    await expect(alice.getByText('Disconnected', { exact: true })).toBeVisible();
+    await expect(alice.locator('.call-panel')).not.toBeVisible();
     expect(await alice.evaluate(() => window.testStreams.at(-1).getTracks()[0].readyState)).toBe('ended');
     expect(errors).toEqual([]);
   } finally { await Promise.all(contexts.map(context => context.close())); }
@@ -129,7 +136,7 @@ test('microphone permission denial ends the call for both clients', async ({ bro
     await callContact(alice, 'Bob');
     await bob.getByRole('button', { name: 'Accept', exact: true }).click();
     await expect(bob.getByText(/Доступ к микрофону запрещён/)).toBeVisible();
-    await expect(alice.getByText('Disconnected', { exact: true })).toBeVisible();
+    await expect(alice.locator('.call-panel')).not.toBeVisible();
     await expect(alice.getByRole('button', { name: 'Bob, Online', exact: true })).toBeEnabled();
   } finally { await Promise.all(contexts.map(context => context.close())); }
 });

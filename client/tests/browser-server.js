@@ -8,8 +8,10 @@ for (const [index, name] of ['Alice', 'Bob', 'Charlie', 'Dana', 'Evan'].entries(
   const id = index + 1;
   const token = String(id).repeat(64);
   auth.db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, `test-${id}`, 10000000 + id, `${id}@example.test`, name, '', new Date().toISOString(), new Date().toISOString());
-  for (const value of [token, String(id).repeat(63) + 'a']) auth.db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(createHash('sha256').update(value).digest('hex'), id, Date.now() + 3600000);
+  for (const value of [token, String(id).repeat(63) + 'a']) auth.db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(createHash('sha256').update(value).digest('hex'), id, Date.now() + 3600000);
 }
+auth.db.prepare('UPDATE sessions SET email_verified = 1 WHERE user_id = 1').run();
 auth.db.close();
 process.env.SQLITE_PATH = path;
+process.env.TEST_USER_OWNER_EMAIL = '1@example.test';
 await import('../../server/src/index.js');

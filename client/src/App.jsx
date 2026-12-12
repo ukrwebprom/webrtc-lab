@@ -16,6 +16,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import Button from '@mui/material/Button';
 import SvgIcon from '@mui/material/SvgIcon';
+import Snackbar from '@mui/material/Snackbar';
 import { AddContactDialog } from './Contacts.jsx';
 import { ContactDesktop, FolderDialog } from './Desktop.jsx';
 import { VoiceCall, idleCall } from './VoiceCall.js';
@@ -26,8 +27,12 @@ export default function App() {
   const voiceRef = useRef(null);
   const audioRef = useRef(null);
   const [call, setCall] = useState(idleCall);
+  const [callNotice, setCallNotice] = useState(null);
+  const noticeId = useRef(0);
   const [elapsed, setElapsed] = useState(0);
   const [user, setUser] = useState(undefined);
+  const [accountActions, setAccountActions] = useState({});
+  const [switching, setSwitching] = useState(false);
   const [clientId, setClientId] = useState('');
   const googleButton = useRef(null);
   const [online, setOnline] = useState(false);
@@ -46,7 +51,7 @@ export default function App() {
 
   useEffect(() => {
     Promise.all([apiFetch('/api/auth/session').then(r => r.json()), apiFetch('/api/auth/config').then(r => r.json())])
-      .then(([session, config]) => { setUser(session.user); setClientId(config.clientId); })
+      .then(([session, config]) => { setUser(session.user); setAccountActions(session); setClientId(config.clientId); })
       .catch(() => { setUser(null); setError('Не удалось связаться с сервером.'); });
   }, []);
 
@@ -59,7 +64,8 @@ export default function App() {
         try {
           const response = await apiFetch('/api/auth/google', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential }) });
           if (!response.ok) throw new Error();
-          setUser((await response.json()).user); setError('');
+          const session = await response.json();
+          setUser(session.user); setAccountActions(session); setError('');
         } catch { setError('Не удалось войти через Google.'); }
       } });
       window.google.accounts.id.renderButton(googleButton.current, { theme: 'outline', size: 'large', text: 'signin_with' });
@@ -73,7 +79,11 @@ export default function App() {
     if (!user) return;
     const socket = io(socketUrl, { autoConnect: false, withCredentials: true });
     socketRef.current = socket;
-    const voice = new VoiceCall(socket, audioRef.current, setCall, new Ringtone());
+    const voice = new VoiceCall(socket, audioRef.current, (next) => {
+      setCall(next);
+      if (next.busy) setCallNotice(null);
+      else if (next.peer && next.message) setCallNotice({ id: ++noticeId.current, text: `${next.peer.name}: ${next.message}` });
+    }, new Ringtone());
     voiceRef.current = voice;
     socket.on('connect', () => {
       setOnline(true);
@@ -83,11 +93,9 @@ export default function App() {
     socket.on('desktop:update', onSnapshot);
     socket.on('disconnect', () => {
       setOnline(false);
-      setContacts((list) => list.map((contact) => ({ ...contact, online: false, socketId: null })));
     });
     socket.on('connect_error', (err) => {
       setOnline(false);
-      setContacts((list) => list.map((contact) => ({ ...contact, online: false, socketId: null })));
       if (socket.active) {
         setError('Сервер недоступен. Повторяем подключение…');
       } else {
@@ -96,6 +104,7 @@ export default function App() {
     });
     socket.connect();
     return () => {
+      voice.onChange = () => {};
       voice.dispose();
       voiceRef.current = null;
       socket.removeAllListeners();
@@ -115,10 +124,31 @@ export default function App() {
     return () => clearInterval(timer);
   }, [call.startedAt]);
 
+  useEffect(() => {
+    const changed = (event) => { if (event.key === 'connect:account-changed') window.location.reload(); };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, []);
+
+  async function switchAccount() {
+    if (switching) return;
+    setSwitching(true);
+    try {
+      const path = accountActions.canReturnToMyAccount ? 'return-to-account' : 'switch-test-user';
+      const response = await apiFetch(`/api/auth/${path}`, { method: 'POST' });
+      if (!response.ok) throw new Error((await response.json()).error || 'Не удалось переключить аккаунт.');
+      // Cookies are shared by tabs in this browser, but never by other devices.
+      // No identity or tokens are stored in localStorage: only a reload signal.
+      try { localStorage.setItem('connect:account-changed', crypto.randomUUID()); } catch { /* Storage may be disabled. */ }
+      window.location.reload();
+    } catch (error) { setError(error.message); setSwitching(false); setMenuAnchor(null); }
+  }
+
   async function logout() {
     try {
       const response = await apiFetch('/api/auth/logout', { method: 'POST' });
       if (!response.ok) throw new Error();
+      setCallNotice(null);
       setMenuAnchor(null); setProfileOpen(false); setAddContactOpen(false); setUser(null); setOnline(false); setDesktop({ contacts: [], folders: [], revision: null }); setCreateFolderOpen(false); setCall(idleCall); setError('');
     } catch { setError('Не удалось выйти из аккаунта.'); }
   }
@@ -161,6 +191,8 @@ export default function App() {
               </Box>
               <Divider />
               <MenuItem onClick={() => { setMenuAnchor(null); setProfileOpen(true); }}>My profile</MenuItem>
+              {(accountActions.canSwitchToTestUser || accountActions.canReturnToMyAccount) &&
+                <MenuItem disabled={switching} onClick={switchAccount}>{accountActions.canReturnToMyAccount ? 'Return to My Account' : 'Switch to Test User'}</MenuItem>}
               <MenuItem onClick={logout}>Sign out</MenuItem>
             </Menu>
           </Box>
@@ -184,7 +216,7 @@ export default function App() {
         <ContactDesktop contacts={contacts} folders={folders} revision={revision} onSnapshot={onSnapshot} online={online} callBusy={call.busy}
           onCall={(peer) => voiceRef.current?.start(peer)} onError={setError}
           onAddContact={() => setAddContactOpen(true)} onCreateFolder={() => setCreateFolderOpen(true)} />
-        {call.peer && (
+        {call.peer && call.busy && (
           <section className="call-panel" aria-labelledby="call-heading">
             <h2 id="call-heading">{call.incoming ? 'Входящий звонок' : 'Звонок'}: {call.peer.name}</h2>
             <p role="status">{call.status}</p>
@@ -210,6 +242,13 @@ export default function App() {
           </section>
         )}
       </main>
+      <Snackbar key={callNotice?.id} open={Boolean(callNotice)} autoHideDuration={4000}
+        disableWindowBlurListener anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        message={callNotice?.text}
+        onClose={(_, reason) => { if (reason !== 'clickaway') setCallNotice(null); }}
+        action={<IconButton size="small" color="inherit" aria-label="Close notification" onClick={() => setCallNotice(null)}>
+          <SvgIcon fontSize="small"><path d="m18.3 5.71-1.41-1.42L12 9.17 7.11 4.29 5.7 5.71 10.59 10.6 5.7 15.49l1.41 1.42L12 12.02l4.89 4.89 1.41-1.42-4.89-4.89z" /></SvgIcon>
+        </IconButton>} />
     </>
   );
 }
