@@ -23,7 +23,7 @@ test('production serves assets, API and Socket.IO on one port', { timeout: 15000
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-type'), /text\/html/);
     const html = await page.text();
-    assert.match(html, /WebRTC Lab/);
+    assert.match(html, /<title>Connect<\/title>/);
     const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^\"]+)"/g)].map((match) => match[1]);
     assert.ok(assets.some((path) => path.endsWith('.js')));
     assert.ok(assets.some((path) => path.endsWith('.css')));

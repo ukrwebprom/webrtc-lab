@@ -4,7 +4,6 @@ import { apiFetch, socketUrl } from './network.js';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Toolbar from '@mui/material/Toolbar';
-import Typography from '@mui/material/Typography';
 import Avatar from '@mui/material/Avatar';
 import IconButton from '@mui/material/IconButton';
 import Menu from '@mui/material/Menu';
@@ -199,9 +198,10 @@ export default function App() {
       <AppBar position="static" elevation={0}
         sx={{ bgcolor: '#fff', color: '#202124', borderBottom: '1px solid #e2e4e7' }}>
         <Toolbar variant="dense" sx={{ minHeight: 48, justifyContent: 'space-between', gap: { xs: 1, sm: 2 }, px: { xs: 1, sm: 3 } }}>
-          <Typography component="h1" sx={{ fontSize: 18, fontWeight: 600, fontFamily: 'inherit' }}>
-            Connect
-          </Typography>
+          <Box component="h1" sx={{ m: 0, minWidth: 0, flexShrink: 1, lineHeight: 0 }}>
+            <Box component="img" src="/connect.svg" alt="Connect"
+              sx={{ display: 'block', width: { xs: 100, sm: 122 }, maxWidth: '100%', height: 'auto' }} />
+          </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0, sm: 1.5 } }}>
             <IconButton size="small" aria-label="Missed calls" title="Missed calls" onClick={() => setMissedOpen(true)}>
               <Badge badgeContent={missed.calls.length} color="error">
