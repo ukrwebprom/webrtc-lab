@@ -8,6 +8,7 @@ const reasons = {
 };
 
 export const idleCall = { status: 'Disconnected', peer: null, busy: false, incoming: false, muted: false, startedAt: null, message: '', playbackBlocked: false };
+export const isIncomingCall = (state) => Boolean(state.peer && state.busy && state.incoming && state.status === 'Calling');
 
 // One controller per Socket.IO connection, independent of React renders.
 export class VoiceCall {
@@ -52,6 +53,8 @@ export class VoiceCall {
 
   update(patch) {
     this.state = { ...this.state, ...patch };
+    if (isIncomingCall(this.state)) this.ringtone?.start();
+    else this.ringtone?.stop();
     this.onChange(this.state);
   }
 
@@ -59,7 +62,6 @@ export class VoiceCall {
     const call = { id, peer, incoming, candidates: [], signals: Promise.resolve() };
     this.current = call;
     this.update({ ...idleCall, peer, incoming, busy: true, status: 'Calling' });
-    if (incoming) this.ringtone?.start();
     this.deadline(call, 35000);
     return call;
   }
@@ -84,7 +86,6 @@ export class VoiceCall {
   async accept() {
     const call = this.current;
     if (!call?.incoming || call.accepted) return;
-    this.ringtone?.stop();
     call.accepted = true;
     this.update({ status: 'Connecting', incoming: false });
     this.deadline(call, 45000);

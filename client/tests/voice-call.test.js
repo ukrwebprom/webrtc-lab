@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { VoiceCall } from '../src/VoiceCall.js';
+import { VoiceCall, isIncomingCall } from '../src/VoiceCall.js';
 
 class Socket extends EventEmitter {
   connected = true;
@@ -38,7 +38,9 @@ function setup(t, getUserMedia) {
   const socket = new Socket();
   const audio = { play: async () => {}, pause() {}, srcObject: null };
   const ringtone = { playing: false, starts: 0, start() { this.playing = true; this.starts++; }, stop() { this.playing = false; }, dispose() { this.disposed = true; } };
-  const voice = new VoiceCall(socket, audio, () => {}, ringtone);
+  const voice = new VoiceCall(socket, audio, (state) => {
+    assert.equal(ringtone.playing, isIncomingCall(state), 'dialog visibility and ringtone use the same incoming state');
+  }, ringtone);
   t.after(() => {
     voice.dispose();
     Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);

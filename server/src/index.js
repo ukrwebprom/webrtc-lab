@@ -61,7 +61,7 @@ io.use((socket, next) => {
 io.on('connection', (socket) => {
   const expiryTimer = setInterval(() => { if (!auth.session(socket.request)) socket.disconnect(true); }, 60000);
   expiryTimer.unref();
-  users.set(socket.id, { id: socket.id, userId: socket.data.user.id, name: socket.data.user.name });
+  users.set(socket.id, { id: socket.id, userId: socket.data.user.id, name: socket.data.user.name, avatarUrl: socket.data.user.avatarUrl });
   socket.use((packet, next) => {
     if (!auth.session(socket.request)) { socket.disconnect(true); return; }
     next();

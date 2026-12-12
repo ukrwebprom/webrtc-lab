@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test('owner switches and returns, other devices stay signed in, Test User can call in both directions', async ({ browser }) => {
+test('owner switches and returns, other devices stay signed in, Test User can call in both directions', async ({ browser }, testInfo) => {
   const contexts = await Promise.all([0, 1, 2].map(() => browser.newContext({ permissions: ['microphone'] })));
   for (const [index, value] of ['1'.repeat(63) + 'a', '1'.repeat(64), '3'.repeat(64)].entries()) {
     await contexts[index].addCookies([{ name: 'connect_session', value, url: 'http://localhost:5174', httpOnly: true }]);
@@ -8,9 +8,18 @@ test('owner switches and returns, other devices stay signed in, Test User can ca
   const session = async (page) => (await page.request.get('http://localhost:5174/api/auth/session')).json();
   const add = (page, connectId) => page.evaluate((connectId) => fetch('/api/contacts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ connectId }) }), connectId);
   async function call(page, name, receiver) {
+    await receiver.getByRole('button', { name: 'Account menu' }).click();
+    await receiver.getByRole('menuitem', { name: 'My profile' }).click();
     await page.getByRole('button', { name: `${name}, Online`, exact: true }).dblclick();
     await page.getByRole('button', { name: `Call ${name}`, exact: true }).click();
+    const incoming = receiver.getByRole('dialog', { name: 'Incoming call', exact: true });
+    await expect(incoming).toBeVisible();
+    await receiver.keyboard.press('Escape');
+    await expect(incoming).toBeVisible();
+    await receiver.screenshot({ path: testInfo.outputPath(`incoming-${name}.png`), animations: 'disabled' });
     await receiver.getByRole('button', { name: 'Accept', exact: true }).click();
+    await expect(incoming).not.toBeVisible();
+    await receiver.getByRole('dialog', { name: 'My profile' }).getByRole('button', { name: 'Close' }).click();
     await expect(page.getByText('Connected', { exact: true })).toBeVisible({ timeout: 20000 });
     await page.getByRole('button', { name: 'Hang up', exact: true }).click();
     await expect(receiver.locator('.call-panel')).not.toBeVisible();
@@ -37,6 +46,7 @@ test('owner switches and returns, other devices stay signed in, Test User can ca
     expect(folder.folders.some((item) => item.name === 'Test folder')).toBe(true);
     await call(owner, 'Alice', device);
     await add(device, testUser.connectId);
+    await owner.setViewportSize({ width: 320, height: 720 });
     await call(device, 'Test User', owner);
     await owner.getByRole('button', { name: 'Account menu' }).click();
     await owner.getByRole('menuitem', { name: 'Return to My Account' }).click();

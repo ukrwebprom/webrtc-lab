@@ -19,7 +19,8 @@ import SvgIcon from '@mui/material/SvgIcon';
 import Snackbar from '@mui/material/Snackbar';
 import { AddContactDialog } from './Contacts.jsx';
 import { ContactDesktop, FolderDialog } from './Desktop.jsx';
-import { VoiceCall, idleCall } from './VoiceCall.js';
+import { VoiceCall, idleCall, isIncomingCall } from './VoiceCall.js';
+import { IncomingCallDialog } from './IncomingCallDialog.jsx';
 import { Ringtone } from './Ringtone.js';
 
 export default function App() {
@@ -216,7 +217,7 @@ export default function App() {
         <ContactDesktop contacts={contacts} folders={folders} revision={revision} onSnapshot={onSnapshot} online={online} callBusy={call.busy}
           onCall={(peer) => voiceRef.current?.start(peer)} onError={setError}
           onAddContact={() => setAddContactOpen(true)} onCreateFolder={() => setCreateFolderOpen(true)} />
-        {call.peer && call.busy && (
+        {call.peer && call.busy && !isIncomingCall(call) && (
           <section className="call-panel" aria-labelledby="call-heading">
             <h2 id="call-heading">{call.incoming ? 'Входящий звонок' : 'Звонок'}: {call.peer.name}</h2>
             <p role="status">{call.status}</p>
@@ -242,6 +243,8 @@ export default function App() {
           </section>
         )}
       </main>
+      {isIncomingCall(call) && <IncomingCallDialog peer={call.peer}
+        onAccept={() => voiceRef.current?.accept()} onDecline={() => voiceRef.current?.decline()} />}
       <Snackbar key={callNotice?.id} open={Boolean(callNotice)} autoHideDuration={4000}
         disableWindowBlurListener anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         message={callNotice?.text}
