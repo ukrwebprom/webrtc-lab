@@ -22,12 +22,17 @@ test('offline missed call, folder badges, read snapshot and live notifications a
     await receiver.goto('/'); await device.goto('/');
     await expect(badge(receiver)).toHaveText('1'); await expect(badge(device)).toHaveText('1');
     await post(receiver, '/api/contacts', { connectId: '10000003' });
+    const dot = receiver.getByRole('button', { name: 'Charlie, Online' }).locator('.MuiBadge-dot');
+    await expect(dot).toHaveCSS('width', '10px');
+    await expect(dot).toHaveCSS('outline-width', '2px');
     const desktop = await post(receiver, '/api/contacts/folders', { name: 'Missed folder' });
     const folder = desktop.folders.find((item) => item.name === 'Missed folder');
     await receiver.evaluate(({ id }) => fetch('/api/contacts/3/folder', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folderId: id }) }), folder);
     await expect(receiver.getByRole('button', { name: 'Open folder Missed folder' }).locator('.MuiBadge-badge')).toHaveText('1');
     await receiver.getByRole('button', { name: 'Open folder Missed folder' }).dblclick();
-    await expect(receiver.getByRole('button', { name: 'Charlie, Online' }).locator('.MuiBadge-badge')).toHaveText('1');
+    const charlie = receiver.getByRole('button', { name: 'Charlie, Online' });
+    await expect(charlie.locator('.MuiBadge-standard')).toHaveText('1');
+    await expect(charlie.locator('.MuiBadge-dot')).toHaveCSS('background-color', 'rgb(37, 150, 91)');
     await receiver.getByRole('button', { name: 'Missed calls', exact: true }).click();
     const drawer = receiver.getByRole('dialog', { name: 'Missed calls', exact: true });
     await expect(drawer.getByRole('listitem')).toHaveCount(1);

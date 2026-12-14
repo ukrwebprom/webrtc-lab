@@ -38,6 +38,7 @@ test('personal desktop, exact search, offline contacts, presence and removal', a
     const offline = page.getByRole('button', { name: 'Evan, Offline', exact: true });
     await expect(offline).toBeVisible();
     const avatar = offline.locator('.MuiAvatar-root');
+    await expect(offline.locator('.MuiBadge-dot')).toHaveCount(0);
     await expect(avatar).toHaveText('E');
     expect((await avatar.boundingBox()).width).toBe(64);
     await page.screenshot({ path: testInfo.outputPath('desktop.png') });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Avatar from '@mui/material/Avatar';
+import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -23,12 +24,17 @@ export async function contactRequest(path, options = {}) {
 }
 
 export function Photo({ contact, presence = false }) {
-  return <Avatar src={contact.avatarUrl || undefined} alt={contact.name}
+  const avatar = <Avatar src={contact.avatarUrl || undefined} alt={contact.name}
+    variant={presence ? 'rounded' : 'circular'}
     slotProps={{ img: { referrerPolicy: 'no-referrer' } }}
-    sx={{ width: 64, height: 64, fontSize: 22, bgcolor: '#f1f3f4', color: '#60646c',
-      outline: presence ? `2px solid ${contact.online ? '#2e8b57' : '#c8ccd0'}` : 'none', outlineOffset: 3 }}>
+    sx={{ width: 64, height: 64, fontSize: 22, bgcolor: '#f1f3f4', color: '#60646c' }}>
     {initials(contact.name)}
   </Avatar>;
+  if (!presence || !contact.online) return avatar;
+  return <Badge variant="dot" anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+    sx={{ '& .MuiBadge-dot': { width: 10, height: 10, borderRadius: '50%', bgcolor: '#25965B', outline: '2px solid #fff' } }}>
+    {avatar}
+  </Badge>;
 }
 
 export function AddContactDialog({ onClose, contacts }) {
