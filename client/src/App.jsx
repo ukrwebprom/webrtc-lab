@@ -33,7 +33,7 @@ async function openSession() {
   return data;
 }
 
-function GuestPanel({ user, googleButton, clientId, notice, dial }) {
+function GuestPanel({ user, notice, dial }) {
   return <Box sx={{ mx: 'auto', width: 'min(340px, 90%)', pt: '10vh', textAlign: 'center' }}>
     <Box sx={{ color: '#60646c' }}>Временный Connect ID</Box>
     <Button aria-label="Скопировать Connect ID" sx={{ fontSize: 28, letterSpacing: 2, mb: 2 }}
@@ -45,9 +45,6 @@ function GuestPanel({ user, googleButton, clientId, notice, dial }) {
     </Button>
     <DirectCall {...dial} />
     <Button sx={{ mt: 1 }} onClick={() => share(user, notice)}>Отправить приглашение</Button>
-    <p>Войдите через Google, чтобы сохранить постоянный Connect ID и добавлять контакты.</p>
-    <Box ref={googleButton} sx={{ display: 'flex', justifyContent: 'center' }} />
-    {!clientId && <p>Вход через Google пока недоступен.</p>}
   </Box>;
 }
 
@@ -69,7 +66,9 @@ export default function App() {
   const [pushPending, setPushPending] = useState(false);
   const [pushNotice, setPushNotice] = useState('');
   const [clientId, setClientId] = useState('');
-  const googleButton = useRef(null);
+  const [signup, setSignup] = useState(false);
+  const [googleButton, setGoogleButton] = useState(null);
+  const [loginError, setLoginError] = useState('');
   const [online, setOnline] = useState(false);
   const [desktop, setDesktop] = useState({ contacts: [], folders: [], revision: null });
   const { contacts, folders, revision } = desktop;
@@ -96,24 +95,24 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (invitation || !guest || !clientId) return;
+    if (!googleButton || !guest || !clientId) return;
     let cancelled = false;
     const init = () => {
-      if (cancelled || !window.google?.accounts?.id || !googleButton.current) return;
+      if (cancelled || !window.google?.accounts?.id) return;
       window.google.accounts.id.initialize({ client_id: clientId, callback: async ({ credential }) => {
         try {
           const response = await apiFetch('/api/auth/google', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential }) });
           if (!response.ok) throw new Error();
           try { localStorage.setItem('connect:account-changed', crypto.randomUUID()); } catch {}
           window.location.reload();
-        } catch { setError('Не удалось войти через Google.'); }
+        } catch { setLoginError('Не удалось войти через Google.'); }
       } });
-      window.google.accounts.id.renderButton(googleButton.current, { theme: 'outline', size: 'large', text: 'signin_with' });
+      window.google.accounts.id.renderButton(googleButton, { theme: 'outline', size: 'large', text: 'signin_with' });
     };
     if (window.google?.accounts?.id) init();
-    else { const script = document.createElement('script'); script.src = 'https://accounts.google.com/gsi/client'; script.async = true; script.onload = init; script.onerror = () => setError('Не удалось загрузить Google Sign-In.'); document.head.appendChild(script); }
+    else { const script = document.createElement('script'); script.src = 'https://accounts.google.com/gsi/client'; script.async = true; script.onload = init; script.onerror = () => { if (!cancelled) setLoginError('Не удалось загрузить Google Sign-In.'); }; document.head.appendChild(script); }
     return () => { cancelled = true; };
-  }, [user, clientId]);
+  }, [googleButton, guest, clientId]);
 
   useEffect(() => {
     if (!guest) return;
@@ -275,6 +274,8 @@ export default function App() {
                 sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: online ? '#237344' : '#777' }} />
               {online ? 'Online' : 'Offline'}
             </Box>
+            {guest && <Button variant="contained" disableElevation sx={{ ml: { xs: 1, sm: 0 }, whiteSpace: 'nowrap', textTransform: 'none' }}
+              onClick={() => { setLoginError(''); setSignup(true); }}>Sign Up</Button>}
             {!guest && <IconButton aria-label="Account menu" aria-controls={menuAnchor ? 'account-menu' : undefined}
               aria-haspopup="menu" aria-expanded={Boolean(menuAnchor)} onClick={(event) => setMenuAnchor(event.currentTarget)}
               sx={{ padding: '3px', minHeight: 0, border: 0, background: 'transparent', '&:hover': { background: '#f1f3f4' } }}>
@@ -301,6 +302,16 @@ export default function App() {
           </Box>
         </Toolbar>
       </AppBar>
+      {guest && <Dialog open={signup} onClose={() => setSignup(false)} maxWidth="xs" aria-labelledby="signup-title">
+        <DialogTitle id="signup-title">Sign Up</DialogTitle>
+        <DialogContent>
+          <p>Зарегистрируйтесь через Google, чтобы получить постоянный Connect ID и сохранять контакты. Если у вас уже есть аккаунт, войдите через ту же кнопку.</p>
+          <Box ref={setGoogleButton} sx={{ display: 'flex', justifyContent: 'center' }} />
+          {!clientId && <p>Вход через Google пока недоступен.</p>}
+          {loginError && <p className="error" role="alert">{loginError}</p>}
+        </DialogContent>
+        <DialogActions><Button onClick={() => setSignup(false)}>Закрыть</Button></DialogActions>
+      </Dialog>}
       {createFolderOpen && <FolderDialog revision={revision} onClose={() => setCreateFolderOpen(false)} onSnapshot={onSnapshot} />}
       {addContactOpen && <AddContactDialog onClose={() => setAddContactOpen(false)} contacts={contacts} />}
       <Dialog open={profileOpen} onClose={() => setProfileOpen(false)} aria-labelledby="profile-title" fullWidth maxWidth="xs">
@@ -322,7 +333,7 @@ export default function App() {
         </Dialog>
         {invitation ? <Box sx={{ mx: 'auto', width: 'min(340px, 90%)', pt: '8vh' }}>
           <DirectCall {...dial} />
-        </Box> : guest ? <GuestPanel dial={dial} user={user} googleButton={googleButton} clientId={clientId} notice={setPushNotice} /> : <ContactDesktop contacts={contacts} folders={folders} missedCalls={missed.calls} revision={revision} onSnapshot={onSnapshot} online={online} callBusy={call.busy}
+        </Box> : guest ? <GuestPanel dial={dial} user={user} notice={setPushNotice} /> : <ContactDesktop contacts={contacts} folders={folders} missedCalls={missed.calls} revision={revision} onSnapshot={onSnapshot} online={online} callBusy={call.busy}
           onCall={(peer) => voiceRef.current?.start(peer)} onError={setError}
           onAddContact={() => setAddContactOpen(true)} onCreateFolder={() => setCreateFolderOpen(true)} />}
         {call.peer && call.busy && !isIncomingCall(call) && (
