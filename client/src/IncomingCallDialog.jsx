@@ -17,7 +17,7 @@ export function IncomingCallDialog({ peer, onAccept, onDecline }) {
         <SvgIcon sx={{ fontSize: 36 }}><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0-2a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm-8 11h2v-2a6 6 0 0 1 12 0v2h2v-2a8 8 0 0 0-16 0v2z" /></SvgIcon>
       </Avatar>
       <Box id="incoming-caller" sx={{ fontSize: 18, fontWeight: 600, textAlign: 'center', overflowWrap: 'anywhere', maxWidth: '100%' }}>{peer.name}</Box>
-      <Box sx={{ color: 'text.secondary', fontSize: 14 }}>Voice call</Box>
+      <Box sx={{ color: 'text.secondary', fontSize: 14 }}>{peer.type === 'guest' ? `Гость · ${peer.connectId}` : 'Voice call'}</Box>
       <Box sx={{ display: 'flex', gap: 4 }}>
         <Box sx={{ textAlign: 'center' }}>
           <IconButton aria-label="Decline" onClick={onDecline} sx={{ width: 56, height: 56, bgcolor: '#dc292e', color: '#fff', '&:hover': { bgcolor: '#ba2025' } }}>

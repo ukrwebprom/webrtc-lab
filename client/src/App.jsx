@@ -1,4 +1,4 @@
-import TextField from '@mui/material/TextField';
+import { DirectCall, invitation, share } from './DirectCall.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { apiFetch, socketUrl } from './network.js';
@@ -33,21 +33,7 @@ async function openSession() {
   return data;
 }
 
-function GuestPanel({ user, googleButton, clientId, notice }) {
-  const [name, setName] = useState(user.name === 'Guest' ? '' : user.name);
-  const saved = useRef(name);
-  useEffect(() => {
-    if (name === saved.current) return;
-    const timer = setTimeout(async () => {
-      try {
-        const response = await apiFetch('/api/auth/name', { method: 'POST', keepalive: true,
-          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
-        if (!response.ok) throw new Error();
-        saved.current = name;
-      } catch { notice('Не удалось сохранить имя.'); }
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [name, notice]);
+function GuestPanel({ user, googleButton, clientId, notice, dial }) {
   return <Box sx={{ mx: 'auto', width: 'min(340px, 90%)', pt: '10vh', textAlign: 'center' }}>
     <Box sx={{ color: '#60646c' }}>Временный Connect ID</Box>
     <Button aria-label="Скопировать Connect ID" sx={{ fontSize: 28, letterSpacing: 2, mb: 2 }}
@@ -57,8 +43,8 @@ function GuestPanel({ user, googleButton, clientId, notice }) {
       }}>{user.connectId.slice(0, 4)} {user.connectId.slice(4)}
       <SvgIcon sx={{ ml: 1 }}><path d="M16 1H4v14h2V3h10V1zm4 4H8v18h12V5zm-2 2v14h-8V7z" /></SvgIcon>
     </Button>
-    <TextField fullWidth label="Ваше имя" value={name} slotProps={{ htmlInput: { maxLength: 60 } }}
-      onChange={event => setName(event.target.value)} />
+    <DirectCall {...dial} />
+    <Button sx={{ mt: 1 }} onClick={() => share(user, notice)}>Отправить приглашение</Button>
     <p>Войдите через Google, чтобы сохранить постоянный Connect ID и добавлять контакты.</p>
     <Box ref={googleButton} sx={{ display: 'flex', justifyContent: 'center' }} />
     {!clientId && <p>Вход через Google пока недоступен.</p>}
@@ -98,6 +84,8 @@ export default function App() {
   const [menuAnchor, setMenuAnchor] = useState(null);
   const [profileOpen, setProfileOpen] = useState(false);
 
+  const [dialOpen, setDialOpen] = useState(false);
+  const guestDial = useRef(null);
   const guest = user?.type === 'guest';
   const opening = useRef(null);
   useEffect(() => {
@@ -108,7 +96,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!guest || !clientId) return;
+    if (invitation || !guest || !clientId) return;
     let cancelled = false;
     const init = () => {
       if (cancelled || !window.google?.accounts?.id || !googleButton.current) return;
@@ -253,6 +241,8 @@ export default function App() {
     } catch { setError('Не удалось выйти из аккаунта.'); }
   }
 
+  const dial = { user, disabled: !online || call.busy, guestDial,
+    start(peer) { setDialOpen(false); voiceRef.current?.start(peer); } };
   if (user === undefined) return <main>Загрузка…</main>;
   if (!user) return <main><p role="alert">{error}</p><Button onClick={() => window.location.reload()}>Повторить</Button></main>;
 
@@ -271,7 +261,7 @@ export default function App() {
                 <SvgIcon><path d="M6.5 3H3v3.5l3.5 3.5 4-4L9.1 4.6 6.5 7.2V3zM12 12c-3.6 0-7.1 1.4-9.8 4a1 1 0 0 0 0 1.4l2.5 2.5a1 1 0 0 0 1.4 0l1.8-1.8v-3a13 13 0 0 1 8.2 0v3l1.8 1.8a1 1 0 0 0 1.4 0l2.5-2.5a1 1 0 0 0 0-1.4A14 14 0 0 0 12 12z" /></SvgIcon>
               </Badge>
             </IconButton>
-            {!guest && <>
+            {!invitation && !guest && <>
             <IconButton size="small" aria-label="Add contact" title="Add contact" onClick={() => setAddContactOpen(true)} disabled={!online}>
               <SvgIcon><path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" /></SvgIcon>
             </IconButton>
@@ -298,6 +288,8 @@ export default function App() {
                 Connect ID<br /><Box component="span" sx={{ color: '#202124', fontWeight: 600, fontSize: 16 }}>{user.connectId.slice(0, 4)} {user.connectId.slice(4)}</Box>
               </Box>
               <Divider />
+              {!invitation && <MenuItem onClick={() => { setMenuAnchor(null); setDialOpen(true); }}>Позвонить по ID</MenuItem>}
+              <MenuItem onClick={() => { setMenuAnchor(null); share(user, setPushNotice); }}>Отправить приглашение</MenuItem>
               <MenuItem onClick={() => { setMenuAnchor(null); setProfileOpen(true); }}>My profile</MenuItem>
               <MenuItem disabled={pushPending || switching} onClick={() => notificationAction()}>Enable notifications</MenuItem>
               {(accountActions.canSwitchToTestUser || accountActions.canReturnToMyAccount) &&
@@ -324,7 +316,13 @@ export default function App() {
       <main className="desktop">
         {error && <p className="error" role="alert">{error}</p>}
         <audio ref={audioRef} autoPlay playsInline />
-        {guest ? <GuestPanel user={user} googleButton={googleButton} clientId={clientId} notice={setPushNotice} /> : <ContactDesktop contacts={contacts} folders={folders} missedCalls={missed.calls} revision={revision} onSnapshot={onSnapshot} online={online} callBusy={call.busy}
+        <Dialog open={dialOpen} onClose={() => setDialOpen(false)} maxWidth="xs" fullWidth>
+          <DialogTitle>Позвонить по ID</DialogTitle>
+          <DialogContent><Box sx={{ pt: 1 }}><DirectCall {...dial} /></Box></DialogContent>
+        </Dialog>
+        {invitation ? <Box sx={{ mx: 'auto', width: 'min(340px, 90%)', pt: '8vh' }}>
+          <DirectCall {...dial} />
+        </Box> : guest ? <GuestPanel dial={dial} user={user} googleButton={googleButton} clientId={clientId} notice={setPushNotice} /> : <ContactDesktop contacts={contacts} folders={folders} missedCalls={missed.calls} revision={revision} onSnapshot={onSnapshot} online={online} callBusy={call.busy}
           onCall={(peer) => voiceRef.current?.start(peer)} onError={setError}
           onAddContact={() => setAddContactOpen(true)} onCreateFolder={() => setCreateFolderOpen(true)} />}
         {call.peer && call.busy && !isIncomingCall(call) && (
@@ -354,7 +352,7 @@ export default function App() {
         )}
       </main>
       {missedOpen && <MissedCalls onClose={() => setMissedOpen(false)} onUpdate={updateMissed} online={online} callBusy={call.busy}
-        onCall={(peer) => voiceRef.current?.start(peer)} />}
+        onCall={(peer) => guest ? guestDial.current?.(peer) : voiceRef.current?.start(peer)} />}
       {isIncomingCall(call) && <IncomingCallDialog peer={call.peer}
         onAccept={() => voiceRef.current?.accept()} onDecline={() => voiceRef.current?.decline()} />}
       <Snackbar key={callNotice?.id} open={Boolean(callNotice)} autoHideDuration={4000}

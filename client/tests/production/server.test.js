@@ -24,6 +24,7 @@ test('production serves assets, API and Socket.IO on one port', { timeout: 15000
     assert.match(page.headers.get('content-type'), /text\/html/);
     const html = await page.text();
     assert.match(html, /<title>Connect<\/title>/);
+    assert.equal(await (await fetch(base + '/call/12345678')).text(), html);
     const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^\"]+)"/g)].map((match) => match[1]);
     assert.ok(assets.some((path) => path.endsWith('.js')));
     assert.ok(assets.some((path) => path.endsWith('.css')));

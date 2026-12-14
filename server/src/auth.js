@@ -11,8 +11,23 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false, test
     CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);`);
   const fields = db.prepare('PRAGMA table_info(sessions)').all().map((field) => field.name);
+  if (!fields.includes('guest_named')) db.exec(`ALTER TABLE sessions ADD COLUMN guest_named INTEGER NOT NULL DEFAULT 0;
+    UPDATE sessions SET guest_named = 1 WHERE user_id IN
+      (SELECT id FROM users WHERE google_id GLOB 'guest:*' AND display_name <> 'Guest')`);
   if (!fields.includes('original_user_id')) db.exec('ALTER TABLE sessions ADD COLUMN original_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE');
   if (!fields.includes('email_verified')) db.exec('ALTER TABLE sessions ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0');
+  // A shared URL must never point to the next holder of a recycled number.
+  db.exec(`CREATE TABLE IF NOT EXISTS retired_ids (connect_id INTEGER PRIMARY KEY);
+    CREATE TRIGGER IF NOT EXISTS retire_guest AFTER DELETE ON users
+    WHEN OLD.google_id GLOB 'guest:*' BEGIN
+      INSERT OR IGNORE INTO retired_ids VALUES (OLD.connect_id);
+    END;`);
+  const retired = db.prepare('SELECT 1 FROM retired_ids WHERE connect_id = ?');
+  function newNumber() {
+    let number;
+    do { number = randomInt(10000000, 100000000); } while (retired.get(number));
+    return number;
+  }
   const ownerEmail = testUserOwnerEmail.trim().toLowerCase();
   const testGoogleId = 'local:connect-test-user';
   let testUser = db.prepare('SELECT * FROM users WHERE google_id = ?').get(testGoogleId);
@@ -21,7 +36,7 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false, test
       try {
         const now = new Date().toISOString();
         db.prepare('INSERT INTO users (google_id, connect_id, email, display_name, avatar_url, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-          .run(testGoogleId, randomInt(10000000, 100000000), '', 'Test User', '/avatars/test-user.svg', now, now);
+          .run(testGoogleId, newNumber(), '', 'Test User', '/avatars/test-user.svg', now, now);
         break;
       } catch (error) { if (!error.message.includes('users.connect_id')) throw error; }
     }
@@ -51,13 +66,14 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false, test
     const match = /(?:^|;\s*)connect_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '');
     if (!match) return null;
     const tokenHash = hash(match[1]);
-    const row = db.prepare('SELECT users.*, sessions.expires_at, sessions.original_user_id, sessions.email_verified FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = ? AND expires_at > ?').get(tokenHash, activeCalls.has(tokenHash) ? 0 : Date.now());
+    const row = db.prepare('SELECT users.*, sessions.expires_at, sessions.original_user_id, sessions.email_verified, sessions.guest_named FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = ? AND expires_at > ?').get(tokenHash, activeCalls.has(tokenHash) ? 0 : Date.now());
     if (!row) return null;
     const owner = row.original_user_id ? db.prepare('SELECT * FROM users WHERE id = ?').get(row.original_user_id) : row;
     const permitted = Boolean(ownerEmail && row.email_verified && owner?.email.toLowerCase() === ownerEmail && owner.google_id !== testGoogleId);
     // A removed permission must also revoke access to an already switched session.
     if (row.google_id === testGoogleId && (!row.original_user_id || !permitted)) return null;
-    return { user: { ...publicUser(row), type: row.google_id.startsWith('guest:') ? 'guest' : 'registered' }, tokenHash, expiresAt: row.expires_at, originalUserId: row.original_user_id,
+    const identity = row.google_id.startsWith('guest:') ? { type: 'guest', named: Boolean(row.guest_named) } : { type: 'registered' };
+    return { user: { ...publicUser(row), ...identity }, tokenHash, expiresAt: row.expires_at, originalUserId: row.original_user_id,
       emailVerified: row.email_verified, canSwitchToTestUser: permitted && !row.original_user_id,
       canReturnToMyAccount: permitted && Boolean(row.original_user_id) };
   }
@@ -77,7 +93,7 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false, test
         const insert = db.prepare("INSERT INTO users (google_id, connect_id, email, display_name, avatar_url, created_at, last_login_at) VALUES (?, ?, '', 'Guest', '', ?, ?) ON CONFLICT(connect_id) DO NOTHING");
         let result;
         do {
-          result = insert.run('guest:' + randomBytes(16).toString('hex'), randomInt(10000000, 100000000), now, now);
+          result = insert.run('guest:' + randomBytes(16).toString('hex'), newNumber(), now, now);
         } while (!result.changes);
         db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(hash(token), result.lastInsertRowid, Date.now() + day);
       });
@@ -104,7 +120,7 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false, test
       } else {
         for (;;) {
           try {
-            db.prepare('INSERT INTO users (google_id, connect_id, email, display_name, avatar_url, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(profile.sub, randomInt(10000000, 100000000), profile.email, profile.name, profile.picture || '', now, now);
+            db.prepare('INSERT INTO users (google_id, connect_id, email, display_name, avatar_url, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(profile.sub, newNumber(), profile.email, profile.name, profile.picture || '', now, now);
             break;
           } catch (error) {
             if (error.message.includes('users.connect_id')) continue;

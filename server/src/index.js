@@ -26,7 +26,14 @@ const auth = createAuth({ dbPath: process.env.SQLITE_PATH || 'connect.sqlite', c
 const users = new Map();
 const push = createPush({ auth, publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY, subject: process.env.VAPID_SUBJECT });
 const missed = createMissedCalls({ auth, io });
-const registerCallHandlers = registerCalls(io, users, missed, auth.activeCalls);
+const lookup = auth.db.prepare(`SELECT id, connect_id, display_name, avatar_url FROM users
+  WHERE connect_id = ? AND (google_id NOT GLOB 'guest:*' OR EXISTS
+  (SELECT 1 FROM sessions WHERE user_id = users.id AND expires_at > ?))`);
+function recipient(value) {
+  const number = typeof value === 'string' ? value.replace(/\s/g, '') : '';
+  return /^[1-9]\d{7}$/.test(number) && lookup.get(Number(number), Date.now());
+}
+const registerCallHandlers = registerCalls(io, users, missed, auth.activeCalls, recipient);
 const presence = createPresence(users, () => contacts.broadcast());
 const contacts = createContacts({ auth, io, users, presence });
 app.use(express.json({ limit: '24kb' }));
@@ -36,7 +43,22 @@ app.use(['/api/auth', '/api/contacts', '/api/missed-calls', '/api/push'], (req, 
   next();
 });
 const creations = new Map();
+const searches = new Map();
+app.get('/api/call/:number', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const current = auth.session(req);
+  if (!current) return res.sendStatus(401);
+  const id = current.user.id;
+  const entry = searches.get(id);
+  if (!entry || entry.until <= Date.now()) searches.set(id, { count: 0, until: Date.now() + 60000 });
+  if (++searches.get(id).count > 30) return res.sendStatus(429);
+  const target = recipient(req.params.number);
+  if (!target) return res.sendStatus(404);
+  if (target.id === id) return res.sendStatus(409);
+  res.json({ connectId: String(target.connect_id), name: target.display_name, avatarUrl: target.avatar_url });
+});
 function cleanupGuests() {
+  for (const [id, entry] of searches) if (entry.until <= Date.now()) searches.delete(id);
   for (const [ip, window] of creations) if (window.until <= Date.now()) creations.delete(ip);
   for (const socket of io.sockets.sockets.values()) if (!auth.session(socket.request)) socket.disconnect(true);
   if (auth.cleanup()) {
@@ -63,6 +85,7 @@ app.post('/api/auth/name', (req, res) => {
   const name = req.body?.name;
   if (typeof name !== 'string' || name.length > 60 || /[\x00-\x1f]/.test(name)) return res.sendStatus(400);
   const display = name.trim() || 'Guest';
+  auth.db.prepare('UPDATE sessions SET guest_named = ? WHERE token_hash = ?').run(name.trim() ? 1 : 0, current.tokenHash);
   auth.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(display, current.user.id);
   for (const peer of users.values()) if (peer.userId === current.user.id) peer.name = display;
   contacts.broadcast();
@@ -103,9 +126,12 @@ io.use((socket, next) => {
   next();
 });
 io.on('connection', (socket) => {
-  users.set(socket.id, { id: socket.id, userId: socket.data.user.id, name: socket.data.user.name, avatarUrl: socket.data.user.avatarUrl });
+  const { id, name, avatarUrl, type, connectId } = socket.data.user;
+  users.set(socket.id, { id: socket.id, userId: id, name, avatarUrl, type, connectId });
   socket.use((packet, next) => {
-    if (!auth.session(socket.request)) { socket.disconnect(true); return; }
+    const current = auth.session(socket.request);
+    if (!current) { socket.disconnect(true); return; }
+    socket.data.user = current.user;
     next();
   });
   registerCallHandlers(socket);
@@ -115,5 +141,6 @@ io.on('connection', (socket) => {
 });
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 app.get('/sw.js', (req, res) => res.set('Cache-Control', 'no-store').sendFile('sw.js', { root: clientDist }));
+app.get(/^\/call(?:\/.*)?$/, (req, res) => res.sendFile('index.html', { root: clientDist }));
 app.use(express.static(clientDist));
 server.listen(port, host, () => console.log(`WebRTC Lab server: http://localhost:${port}`));

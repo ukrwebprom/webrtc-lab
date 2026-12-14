@@ -1,5 +1,5 @@
 // Call reservations are synchronous: even simultaneous requests cannot double-book a user.
-export function registerCalls(io, users, missed, activeCalls = new Set()) {
+export function registerCalls(io, users, missed, activeCalls = new Set(), recipient) {
   const calls = new Map();
   const attempts = new Map();
   const sessions = new Map();
@@ -25,7 +25,7 @@ export function registerCalls(io, users, missed, activeCalls = new Set()) {
       const call = calls.get(callId);
       return call && busy.get(socket.id) === callId ? call : null;
     };
-    on('call:start', ({ callId, targetId, targetUserId }) => {
+    on('call:start', ({ callId, targetId, targetUserId, targetConnectId }) => {
       if (typeof callId !== 'string' || !callId || callId.length > 100) return;
       const reject = (reason) => socket.emit('call:ended', { callId, reason });
       if (busy.get(socket.id) === callId) return;
@@ -35,7 +35,14 @@ export function registerCalls(io, users, missed, activeCalls = new Set()) {
       for (const [id, entry] of attempts) if (entry.until <= now) attempts.delete(id);
       const entry = attempts.get(callerUserId) || { count: 0, until: now + 60000 };
       attempts.set(callerUserId, entry);
-      if (++entry.count > 12) return reject('unavailable');
+      if (++entry.count > 12) return reject('limited');
+      const caller = users.get(socket.id);
+      if (caller?.type === 'guest' && !socket.data.user.named) return reject('name');
+      if (targetConnectId !== undefined) {
+        const target = recipient(targetConnectId);
+        if (!target || target.id === callerUserId) return reject('invalid');
+        targetUserId = target.id;
+      }
       if (targetUserId !== undefined) {
         if (!missed?.userExists(targetUserId) || targetUserId === callerUserId) return reject('unavailable');
         targetId = [...users].find(([, user]) => user.userId === targetUserId)?.[0];
@@ -43,6 +50,7 @@ export function registerCalls(io, users, missed, activeCalls = new Set()) {
       }
       if (calls.has(callId) || targetId === socket.id || !users.has(targetId)) return reject('unavailable');
       const calleeUserId = users.get(targetId)?.userId;
+      if (users.get(targetId)?.type === 'guest' && !recipient(users.get(targetId).connectId)) return reject('invalid');
       if (callerUserId && callerUserId === calleeUserId) return reject('unavailable');
       if (activeCalls.has(sessions.get(socket.id))) return reject('busy');
       if (busy.has(targetId) || activeCalls.has(sessions.get(targetId))) { missed?.record(callId, callerUserId, calleeUserId); return reject('busy'); }

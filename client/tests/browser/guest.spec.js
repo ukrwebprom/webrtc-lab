@@ -15,6 +15,7 @@ test('guest receives a call and calls back from missed calls', async ({ browser,
     await caller.getByRole('button', { name: 'Call Guest' }).click();
     await expect(page.getByText('Incoming call')).toBeVisible();
     await caller.getByRole('button', { name: 'Hang up' }).click();
+    await page.getByLabel('Ваше имя').fill('Visitor');
     await page.getByRole('button', { name: 'Missed calls' }).click();
     await page.getByRole('button', { name: 'Call back Evan' }).click();
     await caller.getByRole('button', { name: 'Accept', exact: true }).click();

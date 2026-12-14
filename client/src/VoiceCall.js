@@ -1,4 +1,7 @@
 const reasons = {
+  name: 'Перед звонком укажите своё имя.',
+  limited: 'Слишком много звонков. Повторите через минуту.',
+  invalid: 'Номер недействителен или срок приглашения истёк.',
   busy: 'Пользователь уже участвует в звонке.',
   unavailable: 'Пользователь недоступен.',
   declined: 'Звонок отклонён.',
@@ -80,7 +83,7 @@ export class VoiceCall {
       return;
     }
     const call = this.begin(crypto.randomUUID(), peer, false);
-    this.socket.emit('call:start', { callId: call.id, targetId: peer.id, targetUserId: peer.userId });
+    this.socket.emit('call:start', { callId: call.id, targetId: peer.id, targetUserId: peer.userId, targetConnectId: peer.directId });
   }
 
   async accept() {
