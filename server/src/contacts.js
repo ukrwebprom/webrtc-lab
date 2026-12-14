@@ -19,7 +19,7 @@ export function createContacts({ auth, io, users, presence }) {
     const snapshots = new Map();
     for (const socket of io.sockets.sockets.values()) {
       const id = socket.data.user?.id;
-      if (!id || (ownerId !== undefined && id !== ownerId)) continue;
+      if (!id || socket.data.user.type === 'guest' || (ownerId !== undefined && id !== ownerId)) continue;
       if (!snapshots.has(id)) snapshots.set(id, desktop.snapshot(id));
       socket.emit('contacts:update', snapshots.get(id).contacts);
       socket.emit('desktop:update', snapshots.get(id));
@@ -30,6 +30,7 @@ export function createContacts({ auth, io, users, presence }) {
   router.use((req, res, next) => {
     const current = auth.session(req);
     if (!current) return res.status(401).json({ error: 'Необходимо войти в аккаунт.' });
+    if (current.user.type === 'guest') return res.sendStatus(403);
     req.user = current.user;
     res.set('Cache-Control', 'no-store');
     next();

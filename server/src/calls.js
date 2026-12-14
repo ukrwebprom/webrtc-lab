@@ -1,6 +1,8 @@
 // Call reservations are synchronous: even simultaneous requests cannot double-book a user.
-export function registerCalls(io, users, missed) {
+export function registerCalls(io, users, missed, activeCalls = new Set()) {
   const calls = new Map();
+  const attempts = new Map();
+  const sessions = new Map();
   const busy = new Map();
 
   function end(call, reason) {
@@ -9,11 +11,13 @@ export function registerCalls(io, users, missed) {
     if (call.phase === 'ringing' && reason !== 'declined') missed?.record(call.id, call.callerUserId, call.calleeUserId, call.createdAt);
     for (const id of [call.caller, call.callee]) {
       busy.delete(id);
+      activeCalls.delete(sessions.get(id));
       io.to(id).emit('call:ended', { callId: call.id, reason });
     }
   }
 
   return (socket) => {
+    sessions.set(socket.id, socket.data?.sessionHash || socket.id);
     const on = (event, handler) => socket.on(event, (payload) => {
       if (payload && typeof payload === 'object') handler(payload);
     });
@@ -27,6 +31,11 @@ export function registerCalls(io, users, missed) {
       if (busy.get(socket.id) === callId) return;
       if (busy.has(socket.id)) return reject('busy');
       const callerUserId = users.get(socket.id)?.userId;
+      const now = Date.now();
+      for (const [id, entry] of attempts) if (entry.until <= now) attempts.delete(id);
+      const entry = attempts.get(callerUserId) || { count: 0, until: now + 60000 };
+      attempts.set(callerUserId, entry);
+      if (++entry.count > 12) return reject('unavailable');
       if (targetUserId !== undefined) {
         if (!missed?.userExists(targetUserId) || targetUserId === callerUserId) return reject('unavailable');
         targetId = [...users].find(([, user]) => user.userId === targetUserId)?.[0];
@@ -34,11 +43,15 @@ export function registerCalls(io, users, missed) {
       }
       if (calls.has(callId) || targetId === socket.id || !users.has(targetId)) return reject('unavailable');
       const calleeUserId = users.get(targetId)?.userId;
-      if (busy.has(targetId)) { missed?.record(callId, callerUserId, calleeUserId); return reject('busy'); }
+      if (callerUserId && callerUserId === calleeUserId) return reject('unavailable');
+      if (activeCalls.has(sessions.get(socket.id))) return reject('busy');
+      if (busy.has(targetId) || activeCalls.has(sessions.get(targetId))) { missed?.record(callId, callerUserId, calleeUserId); return reject('busy'); }
       const call = { id: callId, caller: socket.id, callee: targetId, phase: 'ringing', callerUserId, calleeUserId, createdAt: Date.now() };
       calls.set(callId, call);
       busy.set(socket.id, callId);
       busy.set(targetId, callId);
+      activeCalls.add(sessions.get(call.caller));
+      activeCalls.add(sessions.get(call.callee));
       call.timer = setTimeout(() => end(call, 'timeout'), 30000);
       io.to(targetId).emit('call:incoming', { callId, peer: users.get(socket.id) });
     });
@@ -74,6 +87,7 @@ export function registerCalls(io, users, missed) {
     socket.on('disconnect', () => {
       const call = ownCall(busy.get(socket.id));
       if (call) end(call, 'peer-disconnected');
+      sessions.delete(socket.id);
     });
   };
 }

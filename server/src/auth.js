@@ -30,48 +30,95 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false, test
   const google = new OAuth2Client(clientId);
   const verify = verifyToken || (async (token) => (await google.verifyIdToken({ idToken: token, audience: clientId })).getPayload());
   const publicUser = (row) => row && ({ id: row.id, connectId: String(row.connect_id), name: row.display_name, avatarUrl: row.avatar_url });
+  const day = 86400000;
+  const activeCalls = new Set();
+  db.exec("CREATE INDEX IF NOT EXISTS session_users ON sessions(user_id)");
+  function cleanup() {
+    const expired = db.prepare('SELECT token_hash FROM sessions WHERE expires_at <= ?').all(Date.now());
+    const remove = db.prepare('DELETE FROM sessions WHERE token_hash = ? AND expires_at <= ?');
+    for (const row of expired) if (!activeCalls.has(row.token_hash)) remove.run(row.token_hash, Date.now());
+    return db.prepare("DELETE FROM users WHERE google_id GLOB 'guest:*' AND NOT EXISTS (SELECT 1 FROM sessions WHERE user_id = users.id)").run().changes;
+  }
+  function transaction(fn) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = fn();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) { db.exec('ROLLBACK'); throw error; }
+  }
   function session(req) {
     const match = /(?:^|;\s*)connect_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '');
     if (!match) return null;
     const tokenHash = hash(match[1]);
-    const row = db.prepare('SELECT users.*, sessions.expires_at, sessions.original_user_id, sessions.email_verified FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = ? AND expires_at > ?').get(tokenHash, Date.now());
+    const row = db.prepare('SELECT users.*, sessions.expires_at, sessions.original_user_id, sessions.email_verified FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = ? AND expires_at > ?').get(tokenHash, activeCalls.has(tokenHash) ? 0 : Date.now());
     if (!row) return null;
     const owner = row.original_user_id ? db.prepare('SELECT * FROM users WHERE id = ?').get(row.original_user_id) : row;
     const permitted = Boolean(ownerEmail && row.email_verified && owner?.email.toLowerCase() === ownerEmail && owner.google_id !== testGoogleId);
     // A removed permission must also revoke access to an already switched session.
     if (row.google_id === testGoogleId && (!row.original_user_id || !permitted)) return null;
-    return { user: publicUser(row), tokenHash, expiresAt: row.expires_at, originalUserId: row.original_user_id,
+    return { user: { ...publicUser(row), type: row.google_id.startsWith('guest:') ? 'guest' : 'registered' }, tokenHash, expiresAt: row.expires_at, originalUserId: row.original_user_id,
       emailVerified: row.email_verified, canSwitchToTestUser: permitted && !row.original_user_id,
       canReturnToMyAccount: permitted && Boolean(row.original_user_id) };
   }
   const cookieOptions = { httpOnly: true, secure, sameSite: 'lax', path: '/', maxAge: lifetime };
+  function bootstrap(req, res, allowCreation = () => true) {
+    let current = session(req);
+    if (current && current.user.type !== 'guest') return res.json(sessionView(current));
+    let token;
+    if (current) {
+      token = /(?:^|;\s*)connect_session=([a-f0-9]{64})/.exec(req.headers.cookie)[1];
+      db.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ?').run(Date.now() + day, current.tokenHash);
+    } else {
+      if (!allowCreation()) return res.status(429).json({ error: 'Слишком много гостевых сессий. Повторите позже.' });
+      token = randomBytes(32).toString('hex');
+      transaction(() => {
+        const now = new Date().toISOString();
+        const insert = db.prepare("INSERT INTO users (google_id, connect_id, email, display_name, avatar_url, created_at, last_login_at) VALUES (?, ?, '', 'Guest', '', ?, ?) ON CONFLICT(connect_id) DO NOTHING");
+        let result;
+        do {
+          result = insert.run('guest:' + randomBytes(16).toString('hex'), randomInt(10000000, 100000000), now, now);
+        } while (!result.changes);
+        db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(hash(token), result.lastInsertRowid, Date.now() + day);
+      });
+      current = session({ headers: { cookie: 'connect_session=' + token } });
+    }
+    return res.cookie('connect_session', token, { ...cookieOptions, maxAge: day }).json(sessionView(current));
+  }
   async function login(req, res) {
     if (!clientId || typeof req.body?.credential !== 'string' || req.body.credential.length > 20000) return res.status(400).json({ error: 'Invalid credential' });
     let profile;
     try { profile = await verify(req.body.credential); } catch { return res.status(401).json({ error: 'Invalid Google token' }); }
-    if (!profile?.sub || profile.sub === testGoogleId || !profile.email || !profile.name) return res.status(401).json({ error: 'Incomplete Google profile' });
-    const now = new Date().toISOString();
-    let user = db.prepare('SELECT * FROM users WHERE google_id = ?').get(profile.sub);
-    if (user) {
-      db.prepare('UPDATE users SET email = ?, display_name = ?, avatar_url = ?, last_login_at = ? WHERE id = ?').run(profile.email, profile.name, profile.picture || '', now, user.id);
-    } else {
-      for (;;) {
-        try {
-          db.prepare('INSERT INTO users (google_id, connect_id, email, display_name, avatar_url, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(profile.sub, randomInt(10000000, 100000000), profile.email, profile.name, profile.picture || '', now, now);
-          break;
-        } catch (error) {
-          if (error.message.includes('users.connect_id')) continue;
-          throw error;
+    if (typeof profile?.sub !== 'string' || !profile.sub || profile.sub.startsWith('guest:') || profile.sub === testGoogleId || !profile.email || !profile.name) return res.status(401).json({ error: 'Incomplete Google profile' });
+    const token = randomBytes(32).toString('hex');
+    const previous = transaction(() => {
+      const old = session(req);
+      const now = new Date().toISOString();
+      let user = db.prepare('SELECT * FROM users WHERE google_id = ?').get(profile.sub);
+      if (!user && old?.user.type === 'guest') {
+        db.prepare('UPDATE users SET google_id = ? WHERE id = ?').run(profile.sub, old.user.id);
+        user = old.user;
+      }
+      if (user) {
+        db.prepare('UPDATE users SET email = ?, display_name = ?, avatar_url = ?, last_login_at = ? WHERE id = ?').run(profile.email, profile.name, profile.picture || '', now, user.id);
+      } else {
+        for (;;) {
+          try {
+            db.prepare('INSERT INTO users (google_id, connect_id, email, display_name, avatar_url, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(profile.sub, randomInt(10000000, 100000000), profile.email, profile.name, profile.picture || '', now, now);
+            break;
+          } catch (error) {
+            if (error.message.includes('users.connect_id')) continue;
+            throw error;
+          }
         }
       }
-    }
-    user = db.prepare('SELECT * FROM users WHERE google_id = ?').get(profile.sub);
-    const old = session(req);
-    if (old) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(old.tokenHash);
-    const token = randomBytes(32).toString('hex');
-    db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(Date.now());
-    db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, email_verified) VALUES (?, ?, ?, ?)').run(hash(token), user.id, Date.now() + lifetime, profile.email_verified === true ? 1 : 0);
+      user = db.prepare('SELECT * FROM users WHERE google_id = ?').get(profile.sub);
+      if (old) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(old.tokenHash);
+      db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, email_verified) VALUES (?, ?, ?, ?)').run(hash(token), user.id, Date.now() + lifetime, profile.email_verified === true ? 1 : 0);
+      return old;
+    });
     res.cookie('connect_session', token, cookieOptions).json(sessionView(session({ headers: { cookie: `connect_session=${token}` } })));
+    return previous;
   }
   function sessionView(current) {
     return { user: current?.user || null, canSwitchToTestUser: Boolean(current?.canSwitchToTestUser), canReturnToMyAccount: Boolean(current?.canReturnToMyAccount) };
@@ -102,5 +149,5 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false, test
     res.status(204).end();
     return current;
   }
-  return { db, session, sessionView, switchAccount, login, logout, publicUser };
+  return { db, activeCalls, cleanup, bootstrap, session, sessionView, switchAccount, login, logout, publicUser };
 }

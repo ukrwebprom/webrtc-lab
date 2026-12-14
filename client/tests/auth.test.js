@@ -1,3 +1,41 @@
+test('guest promotion, existing Google identity, rolling expiry and call protection', async () => {
+  const auth = createAuth({ dbPath: ':memory:', clientId: 'test',
+    verifyToken: async () => ({ sub: 'google', email: 'user@example.test', name: 'User' }) });
+  const req = token => ({ headers: { cookie: 'connect_session=' + token }, body: { credential: 'test' } });
+  const guest = () => {
+    const res = response();
+    auth.bootstrap(req(), res);
+    assert.equal(res.options.maxAge, 86400000);
+    return res;
+  };
+  try {
+    const first = guest();
+    const login = response();
+    await auth.login(req(first.token), login);
+    assert.equal(login.body.user.type, 'registered');
+    assert.equal(login.body.user.connectId, first.body.user.connectId);
+    assert.equal(auth.session(req(first.token)), null);
+    const existing = response();
+    await auth.login(req(guest().token), existing);
+    assert.deepEqual(existing.body.user, login.body.user);
+    const last = guest();
+    const request = req(last.token);
+    const key = auth.session(request).tokenHash;
+    const expire = auth.db.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ?');
+    expire.run(Date.now() + 10000, key);
+    auth.bootstrap(request, response());
+    assert.ok(auth.session(request).expiresAt > Date.now() + 86000000);
+    auth.activeCalls.add(key);
+    expire.run(1, key);
+    auth.cleanup();
+    assert.ok(auth.session(request));
+    auth.activeCalls.delete(key);
+    auth.cleanup();
+    assert.equal(auth.session(request), null);
+    assert.equal(auth.db.prepare('SELECT count(*) AS n FROM users').get().n, 1);
+  } finally { auth.db.close(); }
+});
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAuth } from '../../server/src/auth.js';

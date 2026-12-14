@@ -26,7 +26,7 @@ const auth = createAuth({ dbPath: process.env.SQLITE_PATH || 'connect.sqlite', c
 const users = new Map();
 const push = createPush({ auth, publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY, subject: process.env.VAPID_SUBJECT });
 const missed = createMissedCalls({ auth, io });
-const registerCallHandlers = registerCalls(io, users, missed);
+const registerCallHandlers = registerCalls(io, users, missed, auth.activeCalls);
 const presence = createPresence(users, () => contacts.broadcast());
 const contacts = createContacts({ auth, io, users, presence });
 app.use(express.json({ limit: '24kb' }));
@@ -34,6 +34,39 @@ app.use(express.json({ limit: '24kb' }));
 app.use(['/api/auth', '/api/contacts', '/api/missed-calls', '/api/push'], (req, res, next) => {
   if (req.method !== 'GET' && req.get('origin') !== `${req.get('x-forwarded-proto') || req.protocol}://${req.get('host')}`) return res.sendStatus(403);
   next();
+});
+const creations = new Map();
+function cleanupGuests() {
+  for (const [ip, window] of creations) if (window.until <= Date.now()) creations.delete(ip);
+  for (const socket of io.sockets.sockets.values()) if (!auth.session(socket.request)) socket.disconnect(true);
+  if (auth.cleanup()) {
+    contacts.broadcast();
+    for (const socket of io.sockets.sockets.values()) socket.emit('missed:update', missed.snapshot(socket.data.user.id));
+  }
+}
+cleanupGuests();
+setInterval(cleanupGuests, 60000).unref();
+app.post('/api/auth/session', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  auth.bootstrap(req, res, () => {
+    const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.ip);
+    const ip = local && req.get('x-forwarded-for')?.split(',').pop().trim() || req.ip;
+    const window = creations.get(ip) || { count: 0, until: Date.now() + 600000 };
+    creations.set(ip, window);
+    return ++window.count <= 30;
+  });
+});
+app.post('/api/auth/name', (req, res) => {
+  const current = auth.session(req);
+  if (!current) return res.sendStatus(401);
+  if (current.user.type !== 'guest') return res.sendStatus(403);
+  const name = req.body?.name;
+  if (typeof name !== 'string' || name.length > 60 || /[\x00-\x1f]/.test(name)) return res.sendStatus(400);
+  const display = name.trim() || 'Guest';
+  auth.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(display, current.user.id);
+  for (const peer of users.values()) if (peer.userId === current.user.id) peer.name = display;
+  contacts.broadcast();
+  auth.bootstrap(req, res);
 });
 app.use('/api/contacts', contacts.router);
 app.use('/api/missed-calls', missed.router);
@@ -51,7 +84,12 @@ for (const [path, returning] of [['switch-test-user', false], ['return-to-accoun
     }
   });
 }
-app.post('/api/auth/google', (req, res, next) => auth.login(req, res).catch(next));
+app.post('/api/auth/google', async (req, res) => {
+  const old = await auth.login(req, res);
+  if (old?.tokenHash) for (const socket of io.sockets.sockets.values()) {
+    if (socket.data.sessionHash === old.tokenHash) socket.disconnect(true);
+  }
+});
 app.post('/api/auth/logout', (req, res) => {
   const current = auth.logout(req, res);
   if (current) for (const socket of io.sockets.sockets.values()) if (socket.data.sessionHash === current.tokenHash) socket.disconnect(true);
@@ -65,8 +103,6 @@ io.use((socket, next) => {
   next();
 });
 io.on('connection', (socket) => {
-  const expiryTimer = setInterval(() => { if (!auth.session(socket.request)) socket.disconnect(true); }, 60000);
-  expiryTimer.unref();
   users.set(socket.id, { id: socket.id, userId: socket.data.user.id, name: socket.data.user.name, avatarUrl: socket.data.user.avatarUrl });
   socket.use((packet, next) => {
     if (!auth.session(socket.request)) { socket.disconnect(true); return; }
@@ -74,7 +110,7 @@ io.on('connection', (socket) => {
   });
   registerCallHandlers(socket);
   socket.emit('missed:update', missed.snapshot(socket.data.user.id));
-  socket.on('disconnect', () => { clearInterval(expiryTimer); users.delete(socket.id); presence.disconnect(socket.data.user.id); });
+  socket.on('disconnect', () => { users.delete(socket.id); presence.disconnect(socket.data.user.id); });
   presence.connect(socket.data.user.id);
 });
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
