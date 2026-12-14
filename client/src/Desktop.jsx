@@ -17,8 +17,8 @@ import { Photo, contactRequest } from './Contacts.jsx';
 import { useDesktopSort } from './useDesktopSort.js';
 
 export function FolderIcon({ highlighted = false }) {
-  return <Box sx={{ width: 64, height: 64, display: 'grid', placeItems: 'center', borderRadius: 2, bgcolor: highlighted ? 'primary.light' : 'transparent' }}>
-    <SvgIcon sx={{ fontSize: 60, color: highlighted ? 'primary.dark' : '#abb8c9' }}><path d="M10 4H2v16h20V6H12l-2-2z" /></SvgIcon>
+  return <Box sx={{ width: 80, height: 80, display: 'grid', placeItems: 'center', borderRadius: '18px', bgcolor: highlighted ? 'primary.light' : 'transparent' }}>
+    <SvgIcon sx={{ fontSize: 76, color: highlighted ? 'primary.dark' : '#abb8c9' }}><path d="M10 4H2v16h20V6H12l-2-2z" /></SvgIcon>
   </Box>;
 }
 

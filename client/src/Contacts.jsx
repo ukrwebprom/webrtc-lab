@@ -27,12 +27,13 @@ export function Photo({ contact, presence = false }) {
   const avatar = <Avatar src={contact.avatarUrl || undefined} alt={contact.name}
     variant={presence ? 'rounded' : 'circular'}
     slotProps={{ img: { referrerPolicy: 'no-referrer' } }}
-    sx={{ width: 64, height: 64, fontSize: 22, bgcolor: '#f1f3f4', color: '#60646c' }}>
+    sx={{ width: 64, height: 64, fontSize: 22, bgcolor: '#f1f3f4', color: '#60646c',
+      ...(presence && { width: 80, height: 80, borderRadius: '18px', fontSize: 26 }) }}>
     {initials(contact.name)}
   </Avatar>;
   if (!presence || !contact.online) return avatar;
   return <Badge variant="dot" anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-    sx={{ '& .MuiBadge-dot': { width: 10, height: 10, borderRadius: '50%', bgcolor: '#25965B', outline: '2px solid #fff' } }}>
+    sx={{ '& .MuiBadge-dot': { right: 5, bottom: 5, width: 10, height: 10, borderRadius: '50%', bgcolor: '#25965B', outline: '2px solid #fff' } }}>
     {avatar}
   </Badge>;
 }

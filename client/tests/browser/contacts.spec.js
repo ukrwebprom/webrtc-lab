@@ -41,7 +41,7 @@ test('personal desktop, exact search, offline contacts, presence and removal', a
     const avatar = offline.locator('.MuiAvatar-root');
     await expect(offline.locator('.MuiBadge-dot')).toHaveCount(0);
     await expect(avatar).toHaveText('E');
-    expect((await avatar.boundingBox()).width).toBe(64);
+    expect((await avatar.boundingBox()).width).toBe(80);
     await page.screenshot({ path: testInfo.outputPath('desktop.png') });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: testInfo.outputPath('mobile.png') });

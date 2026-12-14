@@ -32,7 +32,7 @@ p { color: #60646c; overflow-wrap: anywhere; }
 .desktop-icon.selected { background: #e2f5f6; border-radius: 6px; }
 .desktop-items { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(96px, 100%), 1fr)); gap: 20px 12px; min-height: 128px; margin: 0; padding: 0; list-style: none; }
 .desktop-item { position: relative; min-width: 0; height: 128px; }
-.desktop-icon, .desktop-drag { display: flex !important; flex-direction: column; align-items: center; justify-content: flex-start !important; gap: 12px; padding: 8px 4px !important; height: 128px; width: 100%; user-select: none; }
+.desktop-icon, .desktop-drag { display: flex !important; flex-direction: column; align-items: center; justify-content: flex-start !important; gap: 8px; padding: 8px 4px 0 !important; height: 128px; width: 100%; user-select: none; }
 .desktop-name { font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-align: center; }
 .desktop-drag { position: fixed; pointer-events: none; z-index: 1400; }
 .desktop-icon.Mui-focusVisible { outline: 2px solid #11676b; border-radius: 4px; }
