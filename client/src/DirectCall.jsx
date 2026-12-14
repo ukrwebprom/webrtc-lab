@@ -29,7 +29,7 @@ async function lookup(id) {
   return response.json();
 }
 
-export function DirectCall({ user, disabled, start, guestDial }) {
+export function DirectCall({ user, disabled, start, guestDial, numberInput }) {
   const guest = user.type === 'guest';
   const [name, setName] = useState(guest && !user.named ? '' : user.name);
   const [input, setInput] = useState('');
@@ -90,7 +90,7 @@ export function DirectCall({ user, disabled, start, guestDial }) {
       {(guest || invitation) && <TextField label="Ваше имя" value={name} disabled={pending}
         slotProps={{ htmlInput: { maxLength: 60, readOnly: !guest } }}
         onChange={event => setName(event.target.value)} />}
-      {!invitation && <TextField label="Connect ID собеседника" value={input}
+      {!invitation && <TextField inputRef={numberInput} label="Connect ID собеседника" value={input}
         slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 24 } }}
         onChange={event => setInput(event.target.value)} />}
       <Button type="submit" variant="contained" disableElevation disabled={blocked}

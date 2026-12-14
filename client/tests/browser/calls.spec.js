@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 async function join(page) {
   await page.goto('http://localhost:5174');
-  await expect(page.getByText('Online', { exact: true })).toBeVisible();
+  await expect(page.locator('header[data-connected="true"]')).toBeVisible();
 }
 async function userContext(browser, id, second = false) {
   const context = await browser.newContext({ permissions: ['microphone'], viewport: { width: 390, height: 844 } });
@@ -11,7 +11,8 @@ async function userContext(browser, id, second = false) {
 }
 
 async function addContact(page, id) {
-  await page.getByRole('button', { name: 'Add contact', exact: true }).click();
+  await page.getByRole('button', { name: 'Главное меню' }).click();
+  await page.getByRole('menuitem', { name: 'Добавить контакт' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add contact' });
   await dialog.getByLabel('Connect ID').fill(id);
   await dialog.getByRole('button', { name: 'Search', exact: true }).click();
@@ -65,7 +66,8 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     await expect(alice.getByRole('button', { name: 'Call Alice', exact: true })).toHaveCount(0);
     await bob.evaluate(() => fetch('/api/contacts/folders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Incoming folder' }) }));
     await bob.getByRole('button', { name: 'Open folder Incoming folder' }).dblclick();
-    await bob.getByRole('button', { name: 'Add contact', exact: true }).click();
+    await bob.getByRole('button', { name: 'Главное меню' }).click();
+    await bob.getByRole('menuitem', { name: 'Добавить контакт' }).click();
     await callContact(alice, 'Bob');
     const incoming = bob.getByRole('dialog', { name: 'Incoming call', exact: true });
     await expect(incoming).toBeVisible();

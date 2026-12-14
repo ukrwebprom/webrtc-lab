@@ -11,9 +11,10 @@ test('personal desktop, exact search, offline contacts, presence and removal', a
   page.on('pageerror', (err) => errors.push(err.message));
   try {
     await page.goto('/');
-    await expect(page.getByText('Online', { exact: true })).toBeVisible();
+    await expect(page.locator('header[data-connected="true"]')).toBeVisible();
     await expect(page.getByRole('list', { name: 'Contacts' }).getByRole('button')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Add contact', exact: true }).click();
+    await page.getByRole('button', { name: 'Главное меню' }).click();
+    await page.getByRole('menuitem', { name: 'Добавить контакт' }).click();
     const dialog = page.getByRole('dialog', { name: 'Add contact' });
     const input = dialog.getByLabel('Connect ID');
     await input.pressSequentially('1000000');
@@ -50,7 +51,8 @@ test('personal desktop, exact search, offline contacts, presence and removal', a
     await page.keyboard.press('Escape');
     await page.reload();
     await expect(offline).toBeVisible();
-    await page.getByRole('button', { name: 'Add contact', exact: true }).click();
+    await page.getByRole('button', { name: 'Главное меню' }).click();
+    await page.getByRole('menuitem', { name: 'Добавить контакт' }).click();
     await input.fill('10000005');
     await dialog.getByRole('button', { name: 'Search' }).click();
     await expect(dialog.getByText('Уже в контактах')).toBeVisible();
@@ -58,7 +60,7 @@ test('personal desktop, exact search, offline contacts, presence and removal', a
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     const evan = await evanContext.newPage();
     await evan.goto('/');
-    await expect(evan.getByText('Online', { exact: true })).toBeVisible();
+    await expect(evan.locator('header[data-connected="true"]')).toBeVisible();
     await expect(evan.getByRole('list', { name: 'Contacts' }).getByRole('button')).toHaveCount(0);
     const online = page.getByRole('button', { name: 'Evan, Online', exact: true });
     await expect(online).toBeVisible();
@@ -72,7 +74,7 @@ test('personal desktop, exact search, offline contacts, presence and removal', a
     await page.getByRole('menuitem', { name: 'Remove contact', exact: true }).click();
     await expect(offline).not.toBeVisible();
     await page.reload();
-    await expect(page.getByText('Online', { exact: true })).toBeVisible();
+    await expect(page.locator('header[data-connected="true"]')).toBeVisible();
     await expect(page.getByRole('list', { name: 'Contacts' }).getByRole('button')).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally { await danaContext.close(); await evanContext.close(); }

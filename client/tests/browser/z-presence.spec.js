@@ -11,7 +11,7 @@ test('desktop and mobile sessions survive focus changes, reconnect and session-s
   }
   try {
     const [desktop, mobile, observer] = await Promise.all(contexts.map((context) => context.newPage()));
-    for (const page of [desktop, mobile, observer]) { await page.goto('/'); await expect(page.getByText('Online', { exact: true })).toBeVisible(); }
+    for (const page of [desktop, mobile, observer]) { await page.goto('/'); await expect(page.locator('header[data-connected="true"]')).toBeVisible(); }
     await observer.evaluate(() => fetch('/api/contacts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ connectId: '10000004' }) }));
     const contact = () => observer.evaluate(async () => (await (await fetch('/api/contacts')).json()).contacts.find((item) => item.id === 4));
     await expect.poll(async () => (await contact()).online).toBe(true);
@@ -21,9 +21,9 @@ test('desktop and mobile sessions survive focus changes, reconnect and session-s
     // A second tab uses the same session; logout must revoke both, not the mobile session.
     const tab = await contexts[0].newPage();
     await tab.goto('/');
-    await expect(tab.getByText('Online', { exact: true })).toBeVisible();
+    await expect(tab.locator('header[data-connected="true"]')).toBeVisible();
     await desktop.evaluate(() => fetch('/api/auth/logout', { method: 'POST' }));
-    await expect(tab.getByText('Offline', { exact: true })).toBeVisible();
+    await expect(tab.locator('header[data-connected="false"]')).toBeVisible();
     expect((await contact()).online).toBe(true);
     expect((await contact()).socketId).toBeTruthy();
     await mobile.close();
@@ -31,7 +31,7 @@ test('desktop and mobile sessions survive focus changes, reconnect and session-s
     expect((await contact()).online).toBe(true);
     const restored = await contexts[1].newPage();
     await restored.goto('/');
-    await expect(restored.getByText('Online', { exact: true })).toBeVisible();
+    await expect(restored.locator('header[data-connected="true"]')).toBeVisible();
     await expect.poll(async () => Boolean((await contact()).socketId)).toBe(true);
     expect((await contact()).online).toBe(true);
   } finally { await Promise.all(contexts.map((context) => context.close())); }

@@ -1,3 +1,16 @@
+import MenuIcon from '@mui/icons-material/Menu';
+import CloseIcon from '@mui/icons-material/Close';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import PersonOutlineIcon from '@mui/icons-material/PersonOutlined';
+import SyncIcon from '@mui/icons-material/Sync';
+import LogoutIcon from '@mui/icons-material/Logout';
+import CallOutlinedIcon from '@mui/icons-material/CallOutlined';
+import PersonAddAltIcon from '@mui/icons-material/PersonAddAlt';
+import CreateNewFolderOutlinedIcon from '@mui/icons-material/CreateNewFolderOutlined';
+import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
+import PhoneMissedOutlinedIcon from '@mui/icons-material/PhoneMissedOutlined';
+import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
+import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import { DirectCall, invitation, share } from './DirectCall.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
@@ -81,11 +94,23 @@ export default function App() {
   const [addContactOpen, setAddContactOpen] = useState(false);
   const [error, setError] = useState('');
   const [menuAnchor, setMenuAnchor] = useState(null);
+  const personal = menuAnchor?.id === 'profile-trigger';
+  const commands = Boolean(menuAnchor && !personal);
+  const [connectionNotice, setConnectionNotice] = useState('');
+  const numberInput = useRef(null);
+  const closeMenu = () => setMenuAnchor(null);
+  const run = action => () => { closeMenu(); action(); };
   const [profileOpen, setProfileOpen] = useState(false);
 
-  const [dialOpen, setDialOpen] = useState(false);
-  const guestDial = useRef(null);
   const guest = user?.type === 'guest';
+  const [dialOpen, setDialOpen] = useState(false);
+  useEffect(() => {
+    if (!user || invitation || !new URLSearchParams(location.search).has('dial')) return;
+    history.replaceState(null, '', '/');
+    if (guest) numberInput.current?.focus();
+    else setDialOpen(true);
+  }, [user, guest]);
+  const guestDial = useRef(null);
   const opening = useRef(null);
   useEffect(() => {
     opening.current ??= navigator.locks ? navigator.locks.request('connect-session', openSession) : openSession();
@@ -145,7 +170,14 @@ export default function App() {
       else if (next.peer && next.message) setCallNotice({ id: ++noticeId.current, text: `${next.peer.name}: ${next.message}` });
     }, new Ringtone());
     voiceRef.current = voice;
+    let reconnecting = false;
+    function retry() {
+      if (!reconnecting) setConnectionNotice('Связь потеряна. Восстанавливаем подключение…');
+      reconnecting = true;
+    }
     socket.on('connect', () => {
+      if (reconnecting) setConnectionNotice('Соединение восстановлено');
+      reconnecting = false;
       setOnline(true);
       setError('');
     });
@@ -155,11 +187,12 @@ export default function App() {
     socket.on('disconnect', (reason) => {
       if (guest && reason === 'io server disconnect') window.location.reload();
       setOnline(false);
+      if (socket.active) retry();
     });
     socket.on('connect_error', (err) => {
       setOnline(false);
       if (socket.active) {
-        setError('Сервер недоступен. Повторяем подключение…');
+        retry();
       } else {
         setError(err.message);
       }
@@ -240,64 +273,72 @@ export default function App() {
     } catch { setError('Не удалось выйти из аккаунта.'); }
   }
 
-  const dial = { user, disabled: !online || call.busy, guestDial,
+  const dial = { numberInput, user, disabled: !online || call.busy, guestDial,
     start(peer) { setDialOpen(false); voiceRef.current?.start(peer); } };
   if (user === undefined) return <main>Загрузка…</main>;
   if (!user) return <main><p role="alert">{error}</p><Button onClick={() => window.location.reload()}>Повторить</Button></main>;
 
   return (
     <>
-      <AppBar position="static" elevation={0}
+      <AppBar data-connected={online} position="static" elevation={0}
         sx={{ bgcolor: '#fff', color: '#202124', borderBottom: '1px solid #e2e4e7' }}>
         <Toolbar variant="dense" sx={{ minHeight: 48, justifyContent: 'space-between', gap: { xs: 1, sm: 2 }, px: { xs: 1, sm: 3 } }}>
           <Box component="h1" sx={{ m: 0, minWidth: 0, flexShrink: 1, lineHeight: 0 }}>
             <Box component="img" src="/connect.svg" alt="Connect"
               sx={{ display: 'block', width: { xs: 100, sm: 122 }, maxWidth: '100%', height: 'auto' }} />
           </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0, sm: 1.5 } }}>
-            <IconButton size="small" aria-label="Missed calls" title="Missed calls" onClick={() => setMissedOpen(true)}>
-              <Badge badgeContent={missed.calls.length} color="error">
-                <SvgIcon><path d="M6.5 3H3v3.5l3.5 3.5 4-4L9.1 4.6 6.5 7.2V3zM12 12c-3.6 0-7.1 1.4-9.8 4a1 1 0 0 0 0 1.4l2.5 2.5a1 1 0 0 0 1.4 0l1.8-1.8v-3a13 13 0 0 1 8.2 0v3l1.8 1.8a1 1 0 0 0 1.4 0l2.5-2.5a1 1 0 0 0 0-1.4A14 14 0 0 0 12 12z" /></SvgIcon>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+            {guest ? <Button variant="contained" disableElevation sx={{ whiteSpace: 'nowrap', textTransform: 'none' }}
+              onClick={() => { setLoginError(''); setSignup(true); }}>Sign Up</Button> :
+              <IconButton id="profile-trigger" aria-label="Account menu" aria-haspopup="menu" aria-expanded={personal}
+                onClick={event => setMenuAnchor(event.currentTarget)} sx={{ width: 44, height: 44 }}>
+                <Avatar variant="rounded" src={user.avatarUrl || undefined} alt={user.name}
+                  slotProps={{ img: { referrerPolicy: 'no-referrer' } }}
+                  sx={{ width: 36, height: 36, borderRadius: 2, bgcolor: personal ? 'primary.main' : 'primary.light', color: 'primary.dark' }}>
+                  <PersonOutlineIcon fontSize="small" />
+                </Avatar>
+              </IconButton>}
+            <IconButton id="commands-trigger" aria-label="Главное меню" aria-expanded={commands} aria-haspopup="menu"
+              onClick={event => setMenuAnchor(event.currentTarget)} sx={{ width: 44, height: 44, color: 'inherit' }}>
+              <Badge color="error" variant="dot" invisible={!missed.calls.length}>
+                {commands ? <CloseIcon /> : <MenuIcon />}
               </Badge>
             </IconButton>
-            {!invitation && !guest && <>
-            <IconButton size="small" aria-label="Add contact" title="Add contact" onClick={() => setAddContactOpen(true)} disabled={!online}>
-              <SvgIcon><path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" /></SvgIcon>
-            </IconButton>
-            <IconButton size="small" aria-label="Create folder" title="Create folder" disabled={!online || revision === null} onClick={() => setCreateFolderOpen(true)}>
-              <SvgIcon><path d="M10 4H2v16h20V6H12l-2-2zm8 10h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z" /></SvgIcon>
-            </IconButton>
-            </>}
-            <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, fontSize: 14,
-              color: online ? '#237344' : '#60646c' }}>
-              <Box component="span" aria-hidden="true"
-                sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: online ? '#237344' : '#777' }} />
-              {online ? 'Online' : 'Offline'}
-            </Box>
-            {guest && <Button variant="contained" disableElevation sx={{ ml: { xs: 1, sm: 0 }, whiteSpace: 'nowrap', textTransform: 'none' }}
-              onClick={() => { setLoginError(''); setSignup(true); }}>Sign Up</Button>}
-            {!guest && <IconButton aria-label="Account menu" aria-controls={menuAnchor ? 'account-menu' : undefined}
-              aria-haspopup="menu" aria-expanded={Boolean(menuAnchor)} onClick={(event) => setMenuAnchor(event.currentTarget)}
-              sx={{ padding: '3px', minHeight: 0, border: 0, background: 'transparent', '&:hover': { background: '#f1f3f4' } }}>
-              <Avatar src={user.avatarUrl || undefined} alt={user.name} slotProps={{ img: { referrerPolicy: 'no-referrer' } }}
-                sx={{ width: 36, height: 36, fontSize: 16 }}>{user.name?.charAt(0)}</Avatar>
-            </IconButton>}
-            <Menu id="account-menu" anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}
+            <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={closeMenu}
               anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-              slotProps={{ paper: { sx: { minWidth: 220, mt: 1 } } }}>
-              <Box sx={{ px: 2, py: 1, color: '#60646c', fontSize: 14 }}>
-                Connect ID<br /><Box component="span" sx={{ color: '#202124', fontWeight: 600, fontSize: 16 }}>{user.connectId.slice(0, 4)} {user.connectId.slice(4)}</Box>
-              </Box>
-              <Divider />
-              {!invitation && <MenuItem onClick={() => { setMenuAnchor(null); setDialOpen(true); }}>Позвонить по ID</MenuItem>}
-              <MenuItem onClick={() => { setMenuAnchor(null); share(user, setPushNotice); }}>Отправить приглашение</MenuItem>
-              <MenuItem onClick={() => { setMenuAnchor(null); setProfileOpen(true); }}>My profile</MenuItem>
-              <MenuItem disabled={pushPending || switching} onClick={() => notificationAction()}>Enable notifications</MenuItem>
-              {(accountActions.canSwitchToTestUser || accountActions.canReturnToMyAccount) &&
-                <MenuItem disabled={pushPending || switching} onClick={() => notificationAction(true)}>Send test notification</MenuItem>}
-              {(accountActions.canSwitchToTestUser || accountActions.canReturnToMyAccount) &&
-                <MenuItem disabled={switching || pushPending} onClick={switchAccount}>{accountActions.canReturnToMyAccount ? 'Return to My Account' : 'Switch to Test User'}</MenuItem>}
-              <MenuItem disabled={switching || pushPending} onClick={logout}>Sign out</MenuItem>
+              slotProps={{ paper: { elevation: 0, sx: { width: 260, mt: 1, border: '1px solid #e2e4e7', borderRadius: 3,
+                '& .MuiMenuItem-root': { gap: 1.5, minHeight: 44, fontSize: 14 },
+                '& .MuiSvgIcon-root': { fontSize: 19 }, '& .MuiDivider-root': { mx: 1.5 } } } }}>
+              {personal && <MenuItem aria-label="Скопировать Connect ID" onClick={run(async () => {
+                try { await navigator.clipboard.writeText(user.connectId); setPushNotice('Connect ID скопирован'); }
+                catch { setPushNotice('Не удалось скопировать Connect ID.'); }
+              })}>
+                <Box sx={{ flex: 1, color: '#60646c' }}>Мой Connect ID
+                  <Box sx={{ color: 'primary.dark', fontSize: 19, fontWeight: 600, mt: 1 }}>{user.connectId.slice(0, 4)} {user.connectId.slice(4)}</Box>
+                </Box><ContentCopyIcon />
+              </MenuItem>}
+              {personal && <Divider />}
+              {personal && <MenuItem onClick={run(() => setProfileOpen(true))}><PersonOutlineIcon />My Profile</MenuItem>}
+              {personal && (accountActions.canSwitchToTestUser || accountActions.canReturnToMyAccount) &&
+                <MenuItem disabled={switching || pushPending} onClick={run(switchAccount)}><SyncIcon />{accountActions.canReturnToMyAccount ? 'Return to My Account' : 'Switch to Test User'}</MenuItem>}
+              {personal && <Divider />}
+              {personal && <MenuItem disabled={switching || pushPending} onClick={run(logout)}><LogoutIcon />Sign out</MenuItem>}
+              {commands && <MenuItem disabled={call.busy} onClick={run(() => {
+                if (invitation) window.location.assign('/?dial=1');
+                else if (guest) requestAnimationFrame(() => numberInput.current?.focus());
+                else setDialOpen(true);
+              })}><CallOutlinedIcon />Позвонить по ID</MenuItem>}
+              {commands && !guest && <MenuItem disabled={!online} onClick={run(() => setAddContactOpen(true))}><PersonAddAltIcon />Добавить контакт</MenuItem>}
+              {commands && !guest && <MenuItem disabled={!online || revision === null} onClick={run(() => setCreateFolderOpen(true))}><CreateNewFolderOutlinedIcon />Создать папку</MenuItem>}
+              {commands && <MenuItem onClick={run(() => share(user, setPushNotice))}><ShareOutlinedIcon />Отправить приглашение</MenuItem>}
+              {commands && <Divider />}
+              {commands && <MenuItem onClick={run(() => setMissedOpen(true))}>
+                <PhoneMissedOutlinedIcon />Пропущенные звонки
+                <Badge badgeContent={missed.calls.length} color="error" sx={{ ml: 'auto', mr: 1 }} />
+              </MenuItem>}
+              {commands && !guest && <MenuItem disabled={pushPending || switching} onClick={run(() => notificationAction())}><NotificationsNoneIcon />Enable notifications</MenuItem>}
+              {commands && (accountActions.canSwitchToTestUser || accountActions.canReturnToMyAccount) &&
+                <MenuItem disabled={pushPending || switching} onClick={run(() => notificationAction(true))}><SendOutlinedIcon />Send test notification</MenuItem>}
             </Menu>
           </Box>
         </Toolbar>
@@ -373,6 +414,8 @@ export default function App() {
         action={<IconButton size="small" color="inherit" aria-label="Close notification" onClick={() => setCallNotice(null)}>
           <SvgIcon fontSize="small"><path d="m18.3 5.71-1.41-1.42L12 9.17 7.11 4.29 5.7 5.71 10.59 10.6 5.7 15.49l1.41 1.42L12 12.02l4.89 4.89 1.41-1.42-4.89-4.89z" /></SvgIcon>
         </IconButton>} />
+      <Snackbar key={connectionNotice} open={Boolean(connectionNotice)} message={connectionNotice}
+        autoHideDuration={4000} onClose={() => setConnectionNotice('')} />
       <Snackbar open={Boolean(pushNotice)} autoHideDuration={6000} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         message={pushNotice} onClose={(_, reason) => { if (reason !== 'clickaway') setPushNotice(''); }}
         action={<IconButton size="small" color="inherit" aria-label="Close notification status" onClick={() => setPushNotice('')}>×</IconButton>} />

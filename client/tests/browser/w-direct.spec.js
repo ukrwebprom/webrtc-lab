@@ -5,7 +5,7 @@ async function open(browser, id, path = '/') {
   if (id) await context.addCookies([{ name: 'connect_session', value: String(id).repeat(64), url: 'http://localhost:5174' }]);
   const page = await context.newPage();
   await page.goto(path);
-  await expect(page.getByText('Online', { exact: true })).toBeVisible();
+  await expect(page.locator('header[data-connected="true"]')).toBeVisible();
   return page;
 }
 const profile = async page => (await (await page.request.get('/api/auth/session')).json()).user;
@@ -17,7 +17,7 @@ for (const from of [0, 4]) for (const to of [0, 5]) {
     const caller = await open(browser, from);
     try {
       if (from) {
-        await caller.getByLabel('Account menu').click();
+        await caller.getByLabel('Главное меню').click();
         await caller.getByText('Позвонить по ID').click();
       } else await caller.getByLabel('Ваше имя').fill('Мария');
       await caller.getByLabel('Connect ID собеседника').fill(number.slice(0,4) + ' ' + number.slice(4));

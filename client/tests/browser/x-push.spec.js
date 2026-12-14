@@ -34,12 +34,12 @@ test('worker registers without prompting; explicit enable, denial, push receptio
   });
   await cdp.send('ServiceWorker.enable');
   async function enable() {
-    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('button', { name: 'Главное меню' }).click();
     await page.getByRole('menuitem', { name: 'Enable notifications' }).click();
   }
   try {
     await page.goto('/');
-    await expect(page.getByText('Online', { exact: true })).toBeVisible();
+    await expect(page.locator('header[data-connected="true"]')).toBeVisible();
     await page.evaluate(() => navigator.serviceWorker.ready);
     expect(await page.evaluate(() => window.permissionRequests)).toBe(0);
     await enable();
@@ -53,7 +53,7 @@ test('worker registers without prompting; explicit enable, denial, push receptio
     await enable();
     await expect.poll(() => posted.length).toBe(2);
     expect(await page.evaluate(() => window.subscribeCalls)).toBe(1);
-    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('button', { name: 'Главное меню' }).click();
     await page.getByRole('menuitem', { name: 'Send test notification' }).click();
     await expect(page.getByText(/Передано push-сервису: 1/)).toBeVisible();
     await expect.poll(() => registrationId).toBeTruthy();
@@ -61,16 +61,16 @@ test('worker registers without prompting; explicit enable, denial, push receptio
     await cdp.send('ServiceWorker.deliverPushMessage', { origin: 'http://localhost:5174', registrationId, data: JSON.stringify({ body: 'Test notification' }) });
     await expect.poll(() => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => n.body))).toContain('Test notification');
     await page.getByRole('button', { name: 'Account menu' }).click();
-    await page.getByRole('menuitem', { name: 'Switch to Test User' }).click();
+    await Promise.all([page.waitForEvent('domcontentloaded'), page.getByRole('menuitem', { name: 'Switch to Test User' }).click()]);
     await expect.poll(async () => (await (await page.request.get('/api/auth/session')).json()).user?.name).toBe('Test User');
-    await expect(page.getByText('Online', { exact: true })).toBeVisible();
+    await expect(page.locator('header[data-connected="true"]')).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('test:unsubscribed'))).toBe('1');
     await page.evaluate(() => { window.permissionValue = 'granted'; });
     await enable();
     await expect(page.getByText('Уведомления включены на этом устройстве.')).toBeVisible();
     await page.getByRole('button', { name: 'Account menu' }).click();
     await page.getByRole('menuitem', { name: 'Sign out' }).click();
-    await expect(page.getByRole('heading', { name: 'Connect' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign Up' })).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('test:unsubscribed'))).toBe('2');
   } finally { await context.close(); }
 });

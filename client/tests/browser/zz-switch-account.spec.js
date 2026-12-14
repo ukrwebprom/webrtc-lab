@@ -26,17 +26,17 @@ test('owner switches and returns, other devices stay signed in, Test User can ca
   }
   try {
     const [owner, device, outsider] = await Promise.all(contexts.map((context) => context.newPage()));
-    for (const page of [owner, device, outsider]) { await page.goto('/'); await expect(page.getByText('Online', { exact: true })).toBeVisible(); }
+    for (const page of [owner, device, outsider]) { await page.goto('/'); await expect(page.locator('header[data-connected="true"]')).toBeVisible(); }
     const tab = await contexts[0].newPage(); await tab.goto('/');
-    await expect(tab.getByText('Online', { exact: true })).toBeVisible();
+    await expect(tab.locator('header[data-connected="true"]')).toBeVisible();
     expect(await outsider.evaluate(() => fetch('/api/auth/switch-test-user', { method: 'POST' }).then((r) => r.status))).toBe(403);
     await outsider.getByRole('button', { name: 'Account menu' }).click();
     await expect(outsider.getByRole('menuitem', { name: 'Switch to Test User' })).toHaveCount(0);
     await owner.getByRole('button', { name: 'Account menu' }).click();
-    await owner.getByRole('menuitem', { name: 'Switch to Test User' }).click();
+    await Promise.all([owner.waitForEvent('domcontentloaded'), owner.getByRole('menuitem', { name: 'Switch to Test User' }).click()]);
     await expect.poll(async () => (await session(owner)).user?.name).toBe('Test User');
     await expect.poll(async () => (await session(tab)).user?.name).toBe('Test User');
-    await expect(owner.getByText('Online', { exact: true })).toBeVisible();
+    await expect(owner.locator('header[data-connected="true"]')).toBeVisible();
     // Close the shared-cookie tab so incoming calls target this page.
     await tab.close();
     const testUser = (await session(owner)).user;
@@ -49,7 +49,7 @@ test('owner switches and returns, other devices stay signed in, Test User can ca
     await owner.setViewportSize({ width: 320, height: 720 });
     await call(device, 'Test User', owner);
     await owner.getByRole('button', { name: 'Account menu' }).click();
-    await owner.getByRole('menuitem', { name: 'Return to My Account' }).click();
+    await Promise.all([owner.waitForEvent('domcontentloaded'), owner.getByRole('menuitem', { name: 'Return to My Account' }).click()]);
     await expect.poll(async () => (await session(owner)).user?.name).toBe('Alice');
     await expect(owner.getByRole('button', { name: 'Open folder Test folder' })).toHaveCount(0);
     expect((await session(device)).user.name).toBe('Alice');

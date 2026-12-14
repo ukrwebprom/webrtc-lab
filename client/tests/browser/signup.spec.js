@@ -12,7 +12,7 @@ for (const width of [320, 390, 1440]) {
       } } } };
     });
     await page.goto('/');
-    await expect(page.getByText('Online', { exact: true })).toBeVisible();
+    await expect(page.locator('header[data-connected="true"]')).toBeVisible();
     const signup = page.getByRole('button', { name: 'Sign Up' });
     await expect(signup).toBeInViewport({ ratio: 1 });
     await expect(page.getByText('Отправить приглашение')).toBeInViewport({ ratio: 1 });

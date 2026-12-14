@@ -7,7 +7,7 @@ test('guest receives a call and calls back from missed calls', async ({ browser,
     const caller = await member.newPage();
     await page.goto('/');
     await caller.goto('/');
-    for (const tab of [caller, page]) await expect(tab.getByText('Online', { exact: true })).toBeVisible();
+    for (const tab of [caller, page]) await expect(tab.locator('header[data-connected="true"]')).toBeVisible();
     const { user } = await (await page.request.get('/api/auth/session')).json();
     await caller.evaluate(connectId => fetch('/api/contacts', { method: 'POST',
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ connectId }) }), user.connectId);
@@ -16,7 +16,8 @@ test('guest receives a call and calls back from missed calls', async ({ browser,
     await expect(page.getByText('Incoming call')).toBeVisible();
     await caller.getByRole('button', { name: 'Hang up' }).click();
     await page.getByLabel('Ваше имя').fill('Visitor');
-    await page.getByRole('button', { name: 'Missed calls' }).click();
+    await page.getByRole('button', { name: 'Главное меню' }).click();
+    await page.getByRole('menuitem', { name: 'Пропущенные звонки' }).click();
     await page.getByRole('button', { name: 'Call back Evan' }).click();
     await caller.getByRole('button', { name: 'Accept', exact: true }).click();
     await expect(page.getByText('Connected', { exact: true })).toBeVisible({ timeout: 15000 });
@@ -26,8 +27,11 @@ test('guest receives a call and calls back from missed calls', async ({ browser,
 test('guest keeps identity and name but cannot manage contacts', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto('/');
-  await expect(page.getByText('Online', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add contact' })).toHaveCount(0);
+  await expect(page.locator('header[data-connected="true"]')).toBeVisible();
+  await page.getByLabel('Главное меню').click();
+  await expect(page.getByRole('menuitem')).toHaveCount(3);
+  await page.getByText('Позвонить по ID').click();
+  await expect(page.getByLabel('Connect ID собеседника')).toBeFocused();
   const session = async () => (await (await page.request.get('/api/auth/session')).json()).user;
   const guest = await session();
   expect(guest.type).toBe('guest');
