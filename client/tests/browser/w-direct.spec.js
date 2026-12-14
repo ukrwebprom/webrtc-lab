@@ -43,10 +43,11 @@ test('fresh invitation, share, invalid number, self and explicit dial', async ({
   const visitor = await open(browser, 0, '/call/' + number);
   try {
     await expect(visitor.getByText('Connect ID · ' + number)).toBeVisible();
-    await visitor.getByText('Позвонить', { exact: true }).click();
-    await expect(visitor.getByText(/укажите своё имя/)).toBeVisible();
+    await expect(visitor.getByText('Позвонить', { exact: true })).toBeDisabled();
+    await expect(visitor.getByRole('alert')).toHaveCount(0);
     await expect(host.getByText('Incoming call')).toHaveCount(0);
     await visitor.getByLabel('Ваше имя').fill('Visitor');
+    await expect(visitor.getByText('Позвонить', { exact: true })).toBeEnabled();
     await visitor.getByText('Позвонить', { exact: true }).click();
     await host.getByLabel('Decline', { exact: true }).click();
     await expect(visitor.getByText('Позвонить', { exact: true })).toBeEnabled();

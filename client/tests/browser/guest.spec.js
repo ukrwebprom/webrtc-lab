@@ -31,6 +31,26 @@ test('guest keeps identity and name but cannot manage contacts', async ({ page }
   const session = async () => (await (await page.request.get('/api/auth/session')).json()).user;
   const guest = await session();
   expect(guest.type).toBe('guest');
+  const dial = page.getByRole('button', { name: 'Позвонить', exact: true });
+  const number = page.getByLabel('Connect ID собеседника');
+  const name = page.getByLabel('Ваше имя');
+  await expect(dial).toBeDisabled();
+  await expect(dial).toHaveCSS('color', 'rgb(113, 153, 155)');
+  await number.fill('1000 0001');
+  await name.fill('   ');
+  await expect(dial).toBeDisabled();
+  await name.fill(' Alex ');
+  await expect(dial).toBeEnabled();
+  await expect(dial).toHaveCSS('background-color', 'rgb(121, 205, 208)');
+  await expect(dial).toHaveCSS('color', 'rgb(23, 45, 54)');
+  await name.clear();
+  await expect(dial).toBeDisabled();
+  await name.fill('Alex');
+  for (const value of [guest.connectId, '1234567', '123456789', '1234567x', '01234567']) {
+    await number.fill(value);
+    await expect(dial).toBeDisabled();
+  }
+  await expect(page.getByRole('alert')).toHaveCount(0);
   expect(guest.connectId).toMatch(/^[1-9]\d{7}$/);
   await page.getByLabel('Ваше имя').fill('Visitor');
   await expect.poll(async () => (await session()).name).toBe('Visitor');

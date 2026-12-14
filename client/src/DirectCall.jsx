@@ -5,6 +5,7 @@ import { apiFetch } from './network.js';
 export const invitation = /^\/call(?:\/|$)/.test(location.pathname);
 const number = location.pathname.split('/').slice(2).join('/').replace(/\/$/, '');
 const invalid = 'Номер не найден или срок приглашения истёк.';
+const validId = id => /^[1-9]\d{7}$/.test(id);
 
 export async function share(user, notice) {
   const url = 'https://connect.pochtenique.com/call/' + user.connectId;
@@ -19,7 +20,7 @@ export async function share(user, notice) {
 }
 
 async function lookup(id) {
-  if (!/^[1-9]\d{7}$/.test(id)) throw new Error(invitation ? invalid : 'Введите восьмизначный Connect ID.');
+  if (!validId(id)) throw new Error(invitation ? invalid : 'Введите восьмизначный Connect ID.');
   const response = await apiFetch('/api/call/' + id);
   if (response.status === 409) throw new Error('Нельзя позвонить самому себе.');
   if (response.status === 429) throw new Error('Слишком много запросов. Повторите через минуту.');
@@ -35,6 +36,9 @@ export function DirectCall({ user, disabled, start, guestDial }) {
   const [target, setTarget] = useState(null);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const id = target?.connectId ?? input.replace(/\s/g, '');
+  const validateLive = guest || invitation;
+  const blocked = disabled || pending || (validateLive && (!name.trim() || !validId(id) || id === user.connectId));
   const queue = useRef(Promise.resolve());
   const saved = useRef(name);
   function save(value) {
@@ -63,14 +67,14 @@ export function DirectCall({ user, disabled, start, guestDial }) {
 
   useImperativeHandle(guest ? guestDial : null, () => dial);
   async function dial(callback) {
-    if (pending || disabled) return;
+    if (pending || disabled || (!callback && blocked)) return;
     if (guest && !name.trim()) return setError('Перед звонком укажите своё имя.');
     setPending(true);
     setError('');
     try {
       await save(name);
       if (callback) return start(callback);
-      const peer = target || await lookup(input.replace(/\s/g, ''));
+      const peer = target || await lookup(id);
       start({ ...peer, directId: peer.connectId });
     } catch (err) { setError(err.message); }
     finally { setPending(false); }
@@ -89,7 +93,11 @@ export function DirectCall({ user, disabled, start, guestDial }) {
       {!invitation && <TextField label="Connect ID собеседника" value={input}
         slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 24 } }}
         onChange={event => setInput(event.target.value)} />}
-      <Button type="submit" variant="contained" disableElevation disabled={disabled || pending}>Позвонить</Button>
+      <Button type="submit" variant="contained" disableElevation disabled={blocked}
+        sx={validateLive ? {
+          transition: 'background-color 150ms ease, color 150ms ease',
+          '&.Mui-disabled': { bgcolor: '#D8F1F0', color: '#71999B' },
+        } : undefined}>Позвонить</Button>
     </>}
     {error && <Box role="alert" sx={{ color: 'error.main' }}>{error}</Box>}
     {invitation && <>

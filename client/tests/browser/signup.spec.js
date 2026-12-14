@@ -16,7 +16,7 @@ for (const width of [320, 390, 1440]) {
     const signup = page.getByRole('button', { name: 'Sign Up' });
     await expect(signup).toBeInViewport({ ratio: 1 });
     await expect(page.getByText('Отправить приглашение')).toBeInViewport({ ratio: 1 });
-    await expect(page.getByText('Позвонить', { exact: true })).toHaveCSS('background-color', 'rgb(121, 205, 208)');
+    await expect(page.getByText('Позвонить', { exact: true })).toHaveCSS('background-color', 'rgb(216, 241, 240)');
     await expect(signup).toHaveCSS('color', 'rgb(23, 45, 54)');
     await expect(page.getByText('Отправить приглашение')).toHaveCSS('color', 'rgb(17, 103, 107)');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
