@@ -8,25 +8,27 @@ export class Ringtone {
     this.pending = null;
     audio.loop = true;
     audio.preload = 'auto';
-    this.retry = () => { if (this.active) this.play(); };
+    this.retry = () => { if (this.active && audio.paused !== false) this.play(); };
     // Retry blocked playback inside a real user gesture, without changing UI.
     events.addEventListener('pointerup', this.retry);
     events.addEventListener('keydown', this.retry);
   }
 
-  start() {
+  start(expiresAt = Infinity) {
     if (this.disposed || this.active) return;
+    this.expiresAt = expiresAt;
     this.active = true;
     this.play();
   }
 
   play() {
     if (this.pending || !this.active || this.disposed) return;
+    if (Date.now() >= this.expiresAt) return this.stop();
     const attempt = {};
     this.pending = attempt;
     try {
       Promise.resolve(this.audio.play()).then(() => {
-        if (!this.active) this.reset();
+        if (!this.active || Date.now() >= this.expiresAt) this.stop();
       }, () => {
         // Autoplay denial, interrupted loading or a missing file must not break calls.
         // A later user gesture can retry while the incoming call still exists.

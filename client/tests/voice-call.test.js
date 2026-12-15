@@ -5,6 +5,7 @@ import { VoiceCall, isIncomingCall } from '../src/VoiceCall.js';
 
 class Socket extends EventEmitter {
   connected = true;
+  timeout() { return { emit: (_event, _data, reply) => reply(null, 30000) }; }
   sent = [];
   emit(event, data) { this.sent.push({ event, data }); }
   receive(event, data) { super.emit(event, data); }
@@ -50,6 +51,24 @@ function setup(t, getUserMedia) {
   return { socket, voice, stream, track, peers, audio, ringtone };
 }
 
+test('delayed and duplicate incoming events cannot restart the ringtone', t => {
+  const { voice, socket, ringtone } = setup(t);
+  socket.receive('call:incoming', { callId: 'one' });
+  assert.equal(ringtone.starts, 1);
+  voice.decline();
+  let confirm;
+  socket.timeout = () => ({ emit: (_, data, reply) => { confirm = reply; } });
+  for (const event of ['disconnect', 'call:ended']) {
+    socket.receive('call:incoming', { callId: event, peer: {} });
+    socket.receive(event, { callId: event });
+    confirm(null, 20000);
+  }
+  socket.receive('call:incoming', { callId: 'expired', peer: {} });
+  confirm(null, 0);
+  assert.equal(ringtone.starts, 1);
+  assert.equal(voice.current, null);
+});
+
 test('early ICE is queued, drained after SDP and stale signals are ignored', async (t) => {
   const { socket, voice, peers, track } = setup(t);
   const candidate = { candidate: 'early', sdpMid: '0' };
@@ -92,9 +111,9 @@ test('incoming ringtone stops on decline, cancellation, disconnect and disposal;
   voice.decline();
   assert.equal(ringtone.playing, false);
   for (const event of ['call:ended', 'disconnect']) {
-    socket.receive('call:incoming', { callId: 'next', peer: { id: 'alice' } });
+    socket.receive('call:incoming', { callId: event, peer: { id: 'alice' } });
     assert.equal(ringtone.playing, true);
-    socket.receive(event, { callId: 'next', reason: 'ended' });
+    socket.receive(event, { callId: event, reason: 'ended' });
     assert.equal(ringtone.playing, false);
   }
   voice.start({ id: 'alice', name: 'Alice' });

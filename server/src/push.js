@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { randomUUID } from 'node:crypto';
 import * as webpush from 'web-push';
 
 // Subscription endpoints are untrusted input. Only browser push services may
@@ -43,27 +44,52 @@ export function createPush({ auth, publicKey = '', privateKey = '', subject = ''
   function unsubscribe(current, endpoint) {
     db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND session_hash = ?').run(endpoint, current.tokenHash);
   }
-  async function sendTest(current) {
-    const subscriptions = db.prepare(`SELECT p.* FROM push_subscriptions p JOIN sessions s ON s.token_hash=p.session_hash
-      WHERE p.user_id = ? AND s.user_id=p.user_id AND s.expires_at > ?`).all(current.user.id, Date.now());
+  // A push provider can deliver after logout, cancellation or a server restart.
+  // Only this live process can authorize display, once per subscription.
+  const deliveries = new Map();
+  const trace = (event, callId, detail) => console.info(JSON.stringify({ event, callId, detail, at: Date.now() }));
+  function valid(delivery, session) {
+    if (!delivery || delivery.expiresAt <= Date.now() || delivery.session !== session.tokenHash ||
+        delivery.userId !== session.user.id || (delivery.call && delivery.call.phase !== 'ringing')) return false;
+    return Boolean(db.prepare('SELECT 1 FROM push_subscriptions WHERE endpoint=? AND session_hash=? AND user_id=?')
+      .get(delivery.endpoint, session.tokenHash, session.user.id));
+  }
+  const subscriptions = db.prepare(`SELECT p.* FROM push_subscriptions p JOIN sessions s ON s.token_hash=p.session_hash
+    WHERE p.user_id = ? AND s.user_id=p.user_id AND s.expires_at > ?`);
+  function devices(userId) {
+    return enabled ? subscriptions.all(userId, Date.now()) : [];
+  }
+  async function sendCall(call, foreground = new Set()) {
+    const { expiresAt, id: callId, calleeUserId: userId } = call;
+    call.notified ??= new Set();
     const result = { sent: 0, removed: 0, failed: 0 };
-    // Small, generic payload: no user/contact/call data or client-controlled URL.
-    const payload = JSON.stringify({ title: 'Connect', body: 'Test notification', tag: 'connect-test' });
-    for (const row of subscriptions) {
-      // Logout/switch may occur while a previous delivery is pending.
-      if (!db.prepare('SELECT 1 FROM push_subscriptions WHERE endpoint=? AND session_hash=?').get(row.endpoint, row.session_hash)) continue;
+    await Promise.all(devices(userId).map(async row => {
+      if (foreground.has(row.session_hash) || call.notified.has(row.endpoint)) return;
+      const TTL = Math.floor((expiresAt - Date.now()) / 1000);
+      if (TTL < 1 || call.phase !== 'ringing') return;
+      const deliveryId = randomUUID();
+      const delivery = { call, expiresAt, userId, session: row.session_hash, endpoint: row.endpoint };
+      if (!valid(delivery, { tokenHash: row.session_hash, user: { id: userId } })) return;
+      call.notified.add(row.endpoint);
+      deliveries.set(deliveryId, delivery);
+      setTimeout(() => deliveries.delete(deliveryId), expiresAt - Date.now()).unref();
+      const payload = JSON.stringify({ type: 'incoming', deliveryId, callId, expiresAt });
       try {
+        trace('push.send', callId, { TTL });
         await sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, payload,
-          { vapidDetails, TTL: 60, timeout: 10000 });
+          { vapidDetails, TTL, urgency: 'high', timeout: Math.min(TTL * 1000, 10000) });
+        trace('push.queued', callId);
         result.sent++;
       } catch (error) {
+        deliveries.delete(deliveryId);
+        trace('push.failed', callId, error.statusCode);
         if (error.statusCode === 404 || error.statusCode === 410) {
           db.prepare('DELETE FROM push_subscriptions WHERE endpoint=? AND session_hash=? AND p256dh=? AND auth=?')
             .run(row.endpoint, row.session_hash, row.p256dh, row.auth);
           result.removed++;
         } else result.failed++;
       }
-    }
+    }));
     return result;
   }
   const router = Router();
@@ -75,6 +101,18 @@ export function createPush({ auth, publicKey = '', privateKey = '', subject = ''
     next();
   });
   router.get('/config', (req, res) => res.json({ enabled, publicKey: enabled ? publicKey : null }));
+  router.post('/validate', (req, res) => {
+    const { deliveryId, callId, type, claim } = req.body || {};
+    const item = deliveries.get(deliveryId);
+    if (!valid(item, req.session) || item.call?.id !== callId ||
+        type !== 'incoming' || item.call.foreground?.has(item.session) || (claim && item.claimed)) {
+      trace('push.ignored', item?.call?.id);
+      return res.sendStatus(410);
+    }
+    if (claim) item.claimed = true;
+    trace(claim ? 'push.claim' : 'push.check', callId);
+    res.json({ name: item.call.name, remaining: item.expiresAt - Date.now() });
+  });
   router.post('/subscriptions', (req, res) => {
     if (!enabled) return res.status(503).json({ error: 'Web Push не настроен на сервере.' });
     if (req.body?.userId !== req.session.user.id) return res.status(409).json({ error: 'Аккаунт изменился. Включите уведомления повторно.' });
@@ -86,17 +124,5 @@ export function createPush({ auth, publicKey = '', privateKey = '', subject = ''
     unsubscribe(req.session, req.body.endpoint);
     res.status(204).end();
   });
-  const lastTest = new Map();
-  router.post('/test', async (req, res) => {
-    const current = req.session;
-    if (!current.canSwitchToTestUser && !current.canReturnToMyAccount) return res.status(403).json({ error: 'Отправка тестового уведомления недоступна.' });
-    if (!enabled) return res.status(503).json({ error: 'Web Push не настроен на сервере.' });
-    const owner = current.originalUserId || current.user.id;
-    const now = Date.now();
-    for (const [id, until] of lastTest) if (until <= now) lastTest.delete(id);
-    if (lastTest.has(owner)) return res.status(429).set('Retry-After', '10').json({ error: 'Повторите отправку через 10 секунд.' });
-    lastTest.set(owner, now + 10000);
-    res.json(await sendTest(current));
-  });
-  return { router, subscribe, unsubscribe, sendTest, enabled };
+  return { router, subscribe, unsubscribe, devices, sendCall, enabled };
 }

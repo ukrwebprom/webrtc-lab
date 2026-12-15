@@ -10,7 +10,6 @@ import CreateNewFolderOutlinedIcon from '@mui/icons-material/CreateNewFolderOutl
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
 import PhoneMissedOutlinedIcon from '@mui/icons-material/PhoneMissedOutlined';
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
-import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import { DirectCall, invitation, share } from './DirectCall.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
@@ -162,7 +161,7 @@ export default function App() {
 
   useEffect(() => {
     if (!user) return;
-    const socket = io(socketUrl, { autoConnect: false, withCredentials: true });
+    const socket = io(socketUrl, { autoConnect: false, withCredentials: true, auth: cb => cb({ visible: !document.hidden }) });
     socketRef.current = socket;
     const voice = new VoiceCall(socket, audioRef.current, (next) => {
       setCall(next);
@@ -171,11 +170,19 @@ export default function App() {
     }, new Ringtone());
     voiceRef.current = voice;
     let reconnecting = false;
+    const reconcile = (callId) => navigator.serviceWorker?.controller?.postMessage({ type: 'reconcile', callId });
+    const visibility = () => {
+      if (socket.connected) socket.emit('call:visibility', !document.hidden, Boolean(voice.current?.accepted));
+      if (!document.hidden) reconcile();
+    };
+    document.addEventListener('visibilitychange', visibility);
+    socket.on('call:dismiss', ({ callId }) => reconcile(callId));
     function retry() {
       if (!reconnecting) setConnectionNotice('Связь потеряна. Восстанавливаем подключение…');
       reconnecting = true;
     }
     socket.on('connect', () => {
+      reconcile();
       if (reconnecting) setConnectionNotice('Соединение восстановлено');
       reconnecting = false;
       setOnline(true);
@@ -199,6 +206,7 @@ export default function App() {
     });
     socket.connect();
     return () => {
+      document.removeEventListener('visibilitychange', visibility);
       voice.onChange = () => {};
       voice.dispose();
       voiceRef.current = null;
@@ -232,18 +240,12 @@ export default function App() {
     return () => { active = false; };
   }, [user]);
 
-  async function notificationAction(test = false) {
+  async function notificationAction() {
     if (pushPending) return;
     setPushPending(true);
     try {
-      if (test) {
-        const result = await pushRequest('/test', { method: 'POST' });
-        setPushNotice(result.sent ? `Передано push-сервису: ${result.sent}. Ошибок: ${result.failed}.`
-          : result.failed ? 'Не удалось отправить уведомление. Повторите попытку.' : 'Нет действующих подписок. Нажмите Enable notifications на нужном устройстве.');
-      } else {
-        await enableNotifications(pushConfig, user.id);
-        setPushNotice('Уведомления включены на этом устройстве.');
-      }
+      await enableNotifications(pushConfig, user.id);
+      setPushNotice('Уведомления включены на этом устройстве.');
     } catch (error) { setPushNotice(error.message); }
     finally { setPushPending(false); setMenuAnchor(null); }
   }
@@ -337,8 +339,6 @@ export default function App() {
                 <Badge badgeContent={missed.calls.length} color="error" sx={{ ml: 'auto', mr: 1 }} />
               </MenuItem>}
               {commands && !guest && <MenuItem disabled={pushPending || switching} onClick={run(() => notificationAction())}><NotificationsNoneIcon />Enable notifications</MenuItem>}
-              {commands && (accountActions.canSwitchToTestUser || accountActions.canReturnToMyAccount) &&
-                <MenuItem disabled={pushPending || switching} onClick={run(() => notificationAction(true))}><SendOutlinedIcon />Send test notification</MenuItem>}
             </Menu>
           </Box>
         </Toolbar>

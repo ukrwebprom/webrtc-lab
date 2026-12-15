@@ -6,9 +6,15 @@ test('worker registers without prompting; explicit enable, denial, push receptio
   await context.addCookies([{ name: 'connect_session', value: '1'.repeat(62) + 'bb', url: 'http://localhost:5174', httpOnly: true }]);
   const key = generateVAPIDKeys().publicKey;
   const posted = [];
+  let claimed = false;
+  await context.route('**/api/push/validate', route => {
+    const { claim, deliveryId } = route.request().postDataJSON();
+    if (deliveryId !== 'browser-test' || (claim && claimed)) return route.fulfill({ status: 410 });
+    if (claim) claimed = true;
+    return route.fulfill({ json: { remaining: 15000, name: 'Alice' } });
+  });
   await context.route('**/api/push/config', (route) => route.fulfill({ json: { enabled: true, publicKey: key } }));
   await context.route('**/api/push/subscriptions', (route) => { posted.push(route.request().postDataJSON()); return route.fulfill({ status: 204 }); });
-  await context.route('**/api/push/test', (route) => route.fulfill({ json: { sent: 1, removed: 0, failed: 0 } }));
   await context.addInitScript(() => {
     window.permissionRequests = 0;
     window.permissionValue = 'default';
@@ -53,13 +59,10 @@ test('worker registers without prompting; explicit enable, denial, push receptio
     await enable();
     await expect.poll(() => posted.length).toBe(2);
     expect(await page.evaluate(() => window.subscribeCalls)).toBe(1);
-    await page.getByRole('button', { name: 'Главное меню' }).click();
-    await page.getByRole('menuitem', { name: 'Send test notification' }).click();
-    await expect(page.getByText(/Передано push-сервису: 1/)).toBeVisible();
     await expect.poll(() => registrationId).toBeTruthy();
     // Deliver a real PushEvent to Chrome's worker, without contacting FCM/APNs.
-    await cdp.send('ServiceWorker.deliverPushMessage', { origin: 'http://localhost:5174', registrationId, data: JSON.stringify({ body: 'Test notification' }) });
-    await expect.poll(() => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => n.body))).toContain('Test notification');
+    await cdp.send('ServiceWorker.deliverPushMessage', { origin: 'http://localhost:5174', registrationId, data: JSON.stringify({ deliveryId: 'browser-test', type: 'incoming', callId: 'browser-call', expiresAt: Date.now() + 60000 }) });
+    await expect.poll(() => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => n.body))).toContain('Connect · Alice');
     await page.getByRole('button', { name: 'Account menu' }).click();
     await Promise.all([page.waitForEvent('domcontentloaded'), page.getByRole('menuitem', { name: 'Switch to Test User' }).click()]);
     await expect.poll(async () => (await (await page.request.get('/api/auth/session')).json()).user?.name).toBe('Test User');

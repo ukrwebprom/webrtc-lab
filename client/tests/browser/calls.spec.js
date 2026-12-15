@@ -34,6 +34,11 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
   const contexts = await Promise.all([1, 2, 3].map(id => userContext(browser, id)));
   for (const context of contexts) await context.addInitScript(() => {
     window.testPeers = [];
+    const info = console.info;
+    console.info = (event, ...args) => {
+      if (event === 'webrtc.audio') window.audioReport = args[0];
+      info(event, ...args);
+    };
     window.testStreams = [];
     window.testRingtones = [];
     const NativeAudio = window.Audio;
@@ -97,6 +102,11 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
         return [...stats.values()].some((stat) => stat.type === 'inbound-rtp' && stat.kind === 'audio' && stat.bytesReceived > 0);
       })).toBe(true);
       await expect(page.locator('time')).not.toHaveText('00:00');
+      const report = await page.evaluate(() => window.audioReport);
+      expect(report.connected).toBe(true);
+      expect(report.elapsedMs).toBeGreaterThanOrEqual(0);
+      expect(report.iceState).toMatch(/connected|completed/);
+      for (const type of [report.localType, report.remoteType]) expect(type).toMatch(/^(host|srflx|prflx|relay)$/);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
     await alice.getByRole('button', { name: 'Mute', exact: true }).click();

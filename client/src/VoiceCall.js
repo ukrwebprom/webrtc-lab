@@ -13,6 +13,26 @@ const reasons = {
 export const idleCall = { status: 'Disconnected', peer: null, busy: false, incoming: false, muted: false, startedAt: null, message: '', playbackBlocked: false };
 export const isIncomingCall = (state) => Boolean(state.peer && state.busy && state.incoming && state.status === 'Calling');
 
+async function reportAudio(call, connected) {
+  if (call.reported || !call.setupAt) return;
+  call.reported = true;
+  const pc = call.pc;
+  const result = { callId: call.id, connected, elapsedMs: Date.now() - call.setupAt,
+    iceState: pc?.iceConnectionState ?? 'not-started' };
+  if (connected) {
+    try {
+      const stats = await pc.getStats();
+      const entries = [...stats.values()];
+      const transport = entries.find(item => item.type === 'transport' && item.selectedCandidatePairId);
+      const pair = stats.get(transport?.selectedCandidatePairId) ||
+        entries.find(item => item.type === 'candidate-pair' && item.nominated && item.state === 'succeeded');
+      result.localType = stats.get(pair?.localCandidateId)?.candidateType ?? 'unknown';
+      result.remoteType = stats.get(pair?.remoteCandidateId)?.candidateType ?? 'unknown';
+    } catch { /* Some browsers do not expose the selected pair. */ }
+  }
+  console.info('webrtc.audio', result);
+}
+
 // One controller per Socket.IO connection, independent of React renders.
 export class VoiceCall {
   constructor(socket, audio, onChange, ringtone = null) {
@@ -22,18 +42,36 @@ export class VoiceCall {
     this.ringtone = ringtone;
     this.state = { ...idleCall };
     this.current = null;
+    this.seen = new Set();
+    this.checking = null;
     this.handlers = {
       'call:incoming': ({ callId, peer }) => {
+        if (!socket.connected || this.seen.has(callId)) return;
+        this.seen.add(callId);
+        if (this.seen.size > 256) this.seen.delete(this.seen.values().next().value);
         if (this.current) {
           socket.emit('call:decline', { callId });
           return;
         }
-        this.begin(callId, peer, true);
+        this.checking = callId;
+        const started = Date.now();
+        socket.timeout(5000).emit('call:check', { callId }, (error, remaining) => {
+          if (this.checking !== callId) return;
+          this.checking = null;
+          const ms = remaining - Math.max(0, Date.now() - started);
+          if (error || !socket.connected || this.current || !(ms > 0)) {
+            console.info('call.ignore', callId);
+            return;
+          }
+          console.info('call.ringtone.start', callId);
+          this.begin(callId, peer, true, ms);
+        });
       },
       'call:accepted': ({ callId }) => {
         const call = this.current;
         if (call?.id === callId && !call.incoming && !call.accepted) {
           call.accepted = true;
+          call.setupAt = Date.now();
           this.update({ status: 'Connecting' });
           this.deadline(call, 45000);
           this.offer(call).catch((error) => this.fail(call, error));
@@ -46,26 +84,35 @@ export class VoiceCall {
         call.signals = call.signals.then(() => this.signal(call, data))
           .catch((error) => this.fail(call, error));
       },
-      'call:ended': ({ callId, reason }) => {
-        if (this.current?.id === callId) this.finish(reasons[reason] || reasons.ended, false);
+      'call:withdraw': ({ callId }) => {
+        this.seen.delete(callId);
+        if (this.checking === callId) this.checking = null;
+        if (this.current?.id === callId) this.finish('', false);
       },
-      disconnect: () => this.finish('Соединение с сервером потеряно.', false),
+      'call:ended': ({ callId, reason }) => {
+        if (this.checking === callId) this.checking = null;
+        if (this.current?.id === callId) this.finish(reason === 'elsewhere' ? '' : reasons[reason] || reasons.ended, false);
+      },
+      disconnect: () => {
+        this.checking = null;
+        this.finish('Соединение с сервером потеряно.', false);
+      },
     };
     for (const [event, handler] of Object.entries(this.handlers)) socket.on(event, handler);
   }
 
   update(patch) {
     this.state = { ...this.state, ...patch };
-    if (isIncomingCall(this.state)) this.ringtone?.start();
+    if (isIncomingCall(this.state)) this.ringtone?.start(this.current.expiresAt);
     else this.ringtone?.stop();
     this.onChange(this.state);
   }
 
-  begin(id, peer, incoming) {
-    const call = { id, peer, incoming, candidates: [], signals: Promise.resolve() };
+  begin(id, peer, incoming, timeout = 35000) {
+    const call = { id, peer, incoming, expiresAt: Date.now() + timeout, candidates: [], signals: Promise.resolve() };
     this.current = call;
     this.update({ ...idleCall, peer, incoming, busy: true, status: 'Calling' });
-    this.deadline(call, 35000);
+    this.deadline(call, timeout);
     return call;
   }
 
@@ -90,6 +137,9 @@ export class VoiceCall {
     const call = this.current;
     if (!call?.incoming || call.accepted) return;
     call.accepted = true;
+    call.setupAt = Date.now();
+    console.info('call.accept', call.id);
+    this.socket.emit('call:answering', { callId: call.id });
     this.update({ status: 'Connecting', incoming: false });
     this.deadline(call, 45000);
     try {
@@ -120,6 +170,7 @@ export class VoiceCall {
     call.stream = stream;
     const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
     call.pc = pc;
+    pc.oniceconnectionstatechange = () => console.info('webrtc.ice', call.id, pc.iceConnectionState);
     stream.getTracks().forEach((track) => {
       pc.addTrack(track, stream);
       track.onended = () => {
@@ -139,6 +190,7 @@ export class VoiceCall {
     pc.onconnectionstatechange = () => {
       if (this.current !== call) return;
       if (pc.connectionState === 'connected') {
+        reportAudio(call, true);
         clearTimeout(call.timer);
         clearTimeout(call.disconnectTimer);
         this.update({ status: 'Connected', message: '', startedAt: this.state.startedAt || Date.now() });
@@ -215,12 +267,15 @@ export class VoiceCall {
     this.ringtone?.stop();
     const call = this.current;
     if (!call) return;
+    console.info('call.finish', call.id);
+    reportAudio(call, false);
     this.current = null;
     if (notify && this.socket.connected) this.socket.emit('call:hangup', { callId: call.id });
     clearTimeout(call.timer);
     clearTimeout(call.disconnectTimer);
     if (call.pc) {
       call.pc.onicecandidate = null;
+      call.pc.oniceconnectionstatechange = null;
       call.pc.ontrack = null;
       call.pc.onconnectionstatechange = null;
       call.pc.close();
@@ -232,6 +287,7 @@ export class VoiceCall {
   }
 
   dispose() {
+    this.checking = null;
     this.finish();
     this.ringtone?.dispose();
     for (const [event, handler] of Object.entries(this.handlers)) this.socket.off(event, handler);

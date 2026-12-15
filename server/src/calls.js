@@ -1,23 +1,91 @@
 // Call reservations are synchronous: even simultaneous requests cannot double-book a user.
-export function registerCalls(io, users, missed, activeCalls = new Set(), recipient) {
+export function registerCalls(io, users, missed, activeCalls = new Set(), recipient, push) {
   const calls = new Map();
   const attempts = new Map();
   const sessions = new Map();
   const busy = new Map();
+  const recent = new Map();
+  const log = (event, callId, reason) => console.info(JSON.stringify({ event, callId, reason, at: Date.now() }));
+  const visible = new Map();
+  const byUser = new Map();
+  function release(id) {
+    busy.delete(id);
+    activeCalls.delete(sessions.get(id));
+  }
+  function route(call) {
+    if (call.phase !== 'ringing' || Date.now() >= call.expiresAt) return;
+    const subscribed = push?.devices(call.calleeUserId) || [];
+    const targets = [...users].filter(([id, user]) => sessions.has(id) &&
+      (call.calleeUserId ? user.userId === call.calleeUserId : id === call.targetId));
+    // Prefer a visible tab. Keep in-app delivery for devices without Web Push.
+    targets.sort(([a], [b]) => Number(visible.get(b)) - Number(visible.get(a)));
+    for (const [id] of targets) {
+      const session = sessions.get(id);
+      const canPush = subscribed.some(row => row.session_hash === session);
+      if (call.offers.has(id) || call.foreground.has(session) || (!visible.get(id) && canPush)) continue;
+      call.foreground.add(session);
+      call.offers.add(id);
+      busy.set(id, call.id);
+      activeCalls.add(session);
+      io.to(id).emit('call:incoming', { callId: call.id, peer: users.get(call.caller) });
+      // A lost network may leave a seemingly foreground socket until heartbeat timeout.
+      if (canPush) {
+        setTimeout(() => {
+          if (call.phase !== 'ringing' || !call.offers.has(id) || call.confirmed.has(id)) return;
+          call.foreground.delete(session);
+          push.sendCall(call, call.foreground).catch(() => log('push.failed', call.id));
+        }, 2000).unref();
+      }
+    }
+    if (subscribed.length) {
+      push.sendCall(call, call.foreground).catch(() => log('push.failed', call.id));
+    } else if (!targets.length) end(call, 'peer-disconnected');
+  }
+  function dismiss(call) {
+    for (const [id, user] of users) {
+      if (user.userId && user.userId === call.calleeUserId) io.to(id).emit('call:dismiss', { callId: call.id });
+    }
+  }
 
   function end(call, reason) {
     clearTimeout(call.timer);
     calls.delete(call.id);
-    if (call.phase === 'ringing' && reason !== 'declined') missed?.record(call.id, call.callerUserId, call.calleeUserId, call.createdAt);
-    for (const id of [call.caller, call.callee]) {
-      busy.delete(id);
-      activeCalls.delete(sessions.get(id));
+    log('call.end', call.id, reason);
+    const unanswered = call.phase === 'ringing';
+    call.phase = 'ended';
+    dismiss(call);
+    if (unanswered && reason !== 'declined') missed?.record(call.id, call.callerUserId, call.calleeUserId, call.createdAt);
+    byUser.delete(call.callerUserId);
+    byUser.delete(call.calleeUserId);
+    for (const id of [call.caller, ...call.offers]) {
+      release(id);
       io.to(id).emit('call:ended', { callId: call.id, reason });
     }
   }
 
   return (socket) => {
     sessions.set(socket.id, socket.data?.sessionHash || socket.id);
+    const userId = users.get(socket.id)?.userId;
+    visible.set(socket.id, socket.handshake?.auth?.visible !== false);
+    const resume = () => {
+      const call = byUser.get(userId);
+      if (call?.calleeUserId && call.calleeUserId === userId) route(call);
+    };
+    socket.on('call:visibility', (value, accepting) => {
+      visible.set(socket.id, value === true);
+      const call = byUser.get(userId);
+      if (!value && !accepting && call?.phase === 'ringing' && call.offers.has(socket.id) &&
+          (push?.devices(userId).some(row => row.session_hash === sessions.get(socket.id)) ||
+           [...sessions].some(([id, session]) => session === sessions.get(socket.id) && visible.get(id)))) {
+        call.offers.delete(socket.id);
+        call.foreground.delete(sessions.get(socket.id));
+        call.confirmed.delete(socket.id);
+        release(socket.id);
+        socket.emit('call:withdraw', { callId: call.id });
+      }
+      resume();
+    });
+    resume();
     const on = (event, handler) => socket.on(event, (payload) => {
       if (payload && typeof payload === 'object') handler(payload);
     });
@@ -25,6 +93,17 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
       const call = calls.get(callId);
       return call && busy.get(socket.id) === callId ? call : null;
     };
+    socket.on('call:check', (data, reply) => {
+      if (typeof reply !== 'function') return;
+      const call = ownCall(data?.callId);
+      const remaining = call?.offers.has(socket.id) && call.phase === 'ringing'
+        ? Math.max(0, call.expiresAt - Date.now()) : 0;
+      if (remaining) {
+        call.confirmed.add(socket.id);
+        call.foreground.add(sessions.get(socket.id));
+      }
+      reply(remaining);
+    });
     on('call:start', ({ callId, targetId, targetUserId, targetConnectId }) => {
       if (typeof callId !== 'string' || !callId || callId.length > 100) return;
       const reject = (reason) => socket.emit('call:ended', { callId, reason });
@@ -36,6 +115,10 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
       const entry = attempts.get(callerUserId) || { count: 0, until: now + 60000 };
       attempts.set(callerUserId, entry);
       if (++entry.count > 12) return reject('limited');
+      for (const [id, until] of recent) if (until <= now) recent.delete(id);
+      if (calls.has(callId) || recent.has(callId)) return reject('unavailable');
+      recent.set(callId, now + 120000);
+      log('call.start', callId);
       const caller = users.get(socket.id);
       if (caller?.type === 'guest' && !socket.data.user.named) return reject('name');
       if (targetConnectId !== undefined) {
@@ -46,33 +129,54 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
       if (targetUserId !== undefined) {
         if (!missed?.userExists(targetUserId) || targetUserId === callerUserId) return reject('unavailable');
         targetId = [...users].find(([, user]) => user.userId === targetUserId)?.[0];
-        if (!targetId) { missed.record(callId, callerUserId, targetUserId); return reject('unavailable'); }
+        if (!targetId && !push?.devices(targetUserId).length) { missed.record(callId, callerUserId, targetUserId); return reject('unavailable'); }
       }
-      if (calls.has(callId) || targetId === socket.id || !users.has(targetId)) return reject('unavailable');
-      const calleeUserId = users.get(targetId)?.userId;
+      if (targetId === socket.id || (!targetUserId && !users.has(targetId))) return reject('unavailable');
+      const calleeUserId = targetUserId ?? users.get(targetId)?.userId;
       if (users.get(targetId)?.type === 'guest' && !recipient(users.get(targetId).connectId)) return reject('invalid');
       if (callerUserId && callerUserId === calleeUserId) return reject('unavailable');
-      if (activeCalls.has(sessions.get(socket.id))) return reject('busy');
-      if (busy.has(targetId) || activeCalls.has(sessions.get(targetId))) { missed?.record(callId, callerUserId, calleeUserId); return reject('busy'); }
-      const call = { id: callId, caller: socket.id, callee: targetId, phase: 'ringing', callerUserId, calleeUserId, createdAt: Date.now() };
+      if (byUser.has(callerUserId) || activeCalls.has(sessions.get(socket.id))) return reject('busy');
+      if (byUser.has(calleeUserId) || busy.has(targetId) || activeCalls.has(sessions.get(targetId))) { missed?.record(callId, callerUserId, calleeUserId); return reject('busy'); }
+      const call = { id: callId, caller: socket.id, targetId, offers: new Set(), confirmed: new Set(),
+        foreground: new Set(), name: caller.name, phase: 'ringing', callerUserId, calleeUserId, createdAt: now, expiresAt: now + 30000 };
       calls.set(callId, call);
       busy.set(socket.id, callId);
-      busy.set(targetId, callId);
+      if (callerUserId) byUser.set(callerUserId, call);
+      if (calleeUserId) byUser.set(calleeUserId, call);
       activeCalls.add(sessions.get(call.caller));
-      activeCalls.add(sessions.get(call.callee));
       call.timer = setTimeout(() => end(call, 'timeout'), 30000);
-      io.to(targetId).emit('call:incoming', { callId, peer: users.get(socket.id) });
+      log('call.ringing', callId);
+      route(call);
     });
-    on('call:accept', ({ callId }) => {
+    function selectRecipient(callId) {
       const call = ownCall(callId);
-      if (!call || socket.id !== call.callee || call.phase !== 'ringing') return;
+      if (!call || !call.offers.has(socket.id) || call.phase !== 'ringing') return;
+      if (Date.now() >= call.expiresAt) return end(call, 'timeout');
+      call.phase = 'answering';
+      call.callee = socket.id;
+      for (const id of call.offers) {
+        if (id === socket.id) continue;
+        release(id);
+        call.offers.delete(id);
+        io.to(id).emit('call:ended', { callId, reason: 'elsewhere' });
+      }
+      dismiss(call);
+      log('call.answering', callId);
+    }
+    // Silence the other devices before the microphone permission prompt.
+    on('call:answering', ({ callId }) => selectRecipient(callId));
+    on('call:accept', ({ callId }) => {
+      selectRecipient(callId);
+      const call = ownCall(callId);
+      if (!call || call.callee !== socket.id || call.phase !== 'answering') return;
       clearTimeout(call.timer);
       call.phase = 'accepted';
+      log('call.accept', callId);
       io.to(call.caller).emit('call:accepted', { callId });
     });
     on('call:decline', ({ callId }) => {
       const call = ownCall(callId);
-      if (call && socket.id === call.callee && call.phase === 'ringing') end(call, 'declined');
+      if (call && call.offers.has(socket.id) && call.phase === 'ringing') end(call, 'declined');
     });
     on('call:hangup', ({ callId }) => {
       const call = ownCall(callId);
@@ -80,7 +184,7 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
     });
     on('call:signal', ({ callId, description, candidate }) => {
       const call = ownCall(callId);
-      if (!call || call.phase === 'ringing') return;
+      if (!call || call.phase === 'ringing' || call.phase === 'answering') return;
       if (description) {
         if (typeof description.sdp !== 'string' || description.sdp.length > 100000) return;
         if (description.type === 'offer' && socket.id === call.caller && call.phase === 'accepted') {
@@ -94,8 +198,16 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
     });
     socket.on('disconnect', () => {
       const call = ownCall(busy.get(socket.id));
-      if (call) end(call, 'peer-disconnected');
-      sessions.delete(socket.id);
+      visible.delete(socket.id);
+      if (call?.phase === 'ringing' && call.offers.delete(socket.id)) {
+        call.foreground.delete(sessions.get(socket.id));
+        release(socket.id);
+        sessions.delete(socket.id);
+        route(call);
+      } else {
+        if (call) end(call, 'peer-disconnected');
+        sessions.delete(socket.id);
+      }
     });
   };
 }

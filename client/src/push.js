@@ -47,7 +47,10 @@ export async function clearDeviceNotifications() {
   if (!('serviceWorker' in navigator)) return;
   try {
     const worker = await navigator.serviceWorker.getRegistration('/');
-    await (await worker?.pushManager.getSubscription())?.unsubscribe();
-    for (const notification of await worker?.getNotifications() || []) notification.close();
+    if (!worker) return;
+    await Promise.allSettled([
+      worker.getNotifications().then(items => items.forEach(item => item.close())),
+      worker.pushManager.getSubscription().then(subscription => subscription?.unsubscribe()),
+    ]);
   } catch { /* Revoked server-side; no further delivery is authorized. */ }
 }

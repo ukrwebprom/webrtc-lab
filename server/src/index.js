@@ -33,7 +33,7 @@ function recipient(value) {
   const number = typeof value === 'string' ? value.replace(/\s/g, '') : '';
   return /^[1-9]\d{7}$/.test(number) && lookup.get(Number(number), Date.now());
 }
-const registerCallHandlers = registerCalls(io, users, missed, auth.activeCalls, recipient);
+const registerCallHandlers = registerCalls(io, users, missed, auth.activeCalls, recipient, push);
 const presence = createPresence(users, () => contacts.broadcast());
 const contacts = createContacts({ auth, io, users, presence });
 app.use(express.json({ limit: '24kb' }));
