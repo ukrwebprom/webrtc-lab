@@ -9,7 +9,8 @@ import PersonAddAltIcon from '@mui/icons-material/PersonAddAlt';
 import CreateNewFolderOutlinedIcon from '@mui/icons-material/CreateNewFolderOutlined';
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
 import PhoneMissedOutlinedIcon from '@mui/icons-material/PhoneMissedOutlined';
-import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
+import SettingsIcon from '@mui/icons-material/SettingsOutlined';
+import { Onboarding } from './Onboarding.jsx';
 import { DirectCall, invitation, share } from './DirectCall.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
@@ -36,7 +37,7 @@ import { ContactDesktop, FolderDialog } from './Desktop.jsx';
 import { VoiceCall, idleCall, isIncomingCall } from './VoiceCall.js';
 import { IncomingCallDialog } from './IncomingCallDialog.jsx';
 import { Ringtone } from './Ringtone.js';
-import { enableNotifications, clearDeviceNotifications, pushRequest } from './push.js';
+import { clearDeviceNotifications } from './push.js';
 
 async function openSession() {
   const response = await apiFetch('/api/auth/session', { method: 'POST' });
@@ -74,8 +75,7 @@ export default function App() {
   const [user, setUser] = useState(undefined);
   const [accountActions, setAccountActions] = useState({});
   const [switching, setSwitching] = useState(false);
-  const [pushConfig, setPushConfig] = useState(null);
-  const [pushPending, setPushPending] = useState(false);
+  const [settings, setSettings] = useState(false);
   const [pushNotice, setPushNotice] = useState('');
   const [clientId, setClientId] = useState('');
   const [signup, setSignup] = useState(false);
@@ -233,23 +233,6 @@ export default function App() {
     return () => window.removeEventListener('storage', changed);
   }, []);
 
-  useEffect(() => {
-    if (!user || guest) { setPushConfig(null); return; }
-    let active = true;
-    pushRequest('/config').then((config) => { if (active) setPushConfig(config); }).catch(() => { if (active) setPushConfig(null); });
-    return () => { active = false; };
-  }, [user]);
-
-  async function notificationAction() {
-    if (pushPending) return;
-    setPushPending(true);
-    try {
-      await enableNotifications(pushConfig, user.id);
-      setPushNotice('Уведомления включены на этом устройстве.');
-    } catch (error) { setPushNotice(error.message); }
-    finally { setPushPending(false); setMenuAnchor(null); }
-  }
-
   async function switchAccount() {
     if (switching) return;
     setSwitching(true);
@@ -322,9 +305,9 @@ export default function App() {
               {personal && <Divider />}
               {personal && <MenuItem onClick={run(() => setProfileOpen(true))}><PersonOutlineIcon />My Profile</MenuItem>}
               {personal && (accountActions.canSwitchToTestUser || accountActions.canReturnToMyAccount) &&
-                <MenuItem disabled={switching || pushPending} onClick={run(switchAccount)}><SyncIcon />{accountActions.canReturnToMyAccount ? 'Return to My Account' : 'Switch to Test User'}</MenuItem>}
+                <MenuItem disabled={switching} onClick={run(switchAccount)}><SyncIcon />{accountActions.canReturnToMyAccount ? 'Return to My Account' : 'Switch to Test User'}</MenuItem>}
               {personal && <Divider />}
-              {personal && <MenuItem disabled={switching || pushPending} onClick={run(logout)}><LogoutIcon />Sign out</MenuItem>}
+              {personal && <MenuItem disabled={switching} onClick={run(logout)}><LogoutIcon />Sign out</MenuItem>}
               {commands && <MenuItem disabled={call.busy} onClick={run(() => {
                 if (invitation) window.location.assign('/?dial=1');
                 else if (guest) requestAnimationFrame(() => numberInput.current?.focus());
@@ -338,11 +321,12 @@ export default function App() {
                 <PhoneMissedOutlinedIcon />Пропущенные звонки
                 <Badge badgeContent={missed.calls.length} color="error" sx={{ ml: 'auto', mr: 1 }} />
               </MenuItem>}
-              {commands && !guest && <MenuItem disabled={pushPending || switching} onClick={run(() => notificationAction())}><NotificationsNoneIcon />Enable notifications</MenuItem>}
+              {commands && !guest && <MenuItem disabled={switching} onClick={run(() => setSettings(true))}><SettingsIcon />Настройки</MenuItem>}
             </Menu>
           </Box>
         </Toolbar>
       </AppBar>
+      {!guest && <Onboarding key={'setup-' + user.id} user={user} busy={call.busy} settings={settings} onClose={() => setSettings(false)} />}
       {guest && <Dialog open={signup} onClose={() => setSignup(false)} maxWidth="xs" aria-labelledby="signup-title">
         <DialogTitle id="signup-title">Sign Up</DialogTitle>
         <DialogContent>

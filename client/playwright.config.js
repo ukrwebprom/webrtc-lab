@@ -6,6 +6,9 @@ export default defineConfig({
   workers: 1,
   use: {
     baseURL: 'http://localhost:5174',
+    // The five existing fixture accounts have already dismissed setup.
+    storageState: { cookies: [], origins: [{ origin: 'http://localhost:5174',
+      localStorage: [1, 2, 3, 4, 5].map(id => ({ name: 'connect:setup:' + (10000000 + id), value: '1' })) }] },
     channel: 'chrome',
     permissions: ['microphone'],
     launchOptions: {

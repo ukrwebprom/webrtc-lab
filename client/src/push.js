@@ -15,11 +15,35 @@ export async function pushRequest(path, options) {
   return body;
 }
 
+export function supportsNotifications() {
+  return window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+}
+
+async function deviceSubscription() {
+  const worker = await registerServiceWorker();
+  return worker?.pushManager.getSubscription();
+}
+
+function subscriptionRequest(path, method, subscription) {
+  return pushRequest(path, { method, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ endpoint: subscription.endpoint }) });
+}
+
+export async function notificationsEnabled() {
+  if (!supportsNotifications() || Notification.permission !== 'granted') return false;
+  const subscription = await deviceSubscription();
+  return subscription ? (await subscriptionRequest('/subscriptions/status', 'POST', subscription)).active : false;
+}
+
+export async function disableNotifications() {
+  const subscription = await deviceSubscription();
+  if (!subscription) return;
+  await subscriptionRequest('/subscriptions', 'DELETE', subscription);
+  await subscription.unsubscribe().catch(() => {});
+}
+
 export async function enableNotifications(config, userId) {
-  if (!window.isSecureContext || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-    throw new Error('Web Push недоступен. Используйте HTTPS и поддерживаемый браузер; на iPhone откройте Connect с домашнего экрана.');
-  }
-  if (!config?.enabled) throw new Error('Web Push не настроен на сервере или его настройки ещё не загружены.');
+  if (!supportsNotifications() || !config?.enabled) throw new Error('Уведомления пока недоступны.');
   // Invoke synchronously from the menu click, BEFORE any network/worker await.
   const permission = Notification.permission === 'default' ? Notification.requestPermission() : Promise.resolve(Notification.permission);
   if (await permission !== 'granted') throw new Error('Уведомления не разрешены. Разрешение можно изменить в настройках сайта в браузере.');

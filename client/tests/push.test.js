@@ -64,6 +64,13 @@ test('push subscriptions persist, stay private, and are revoked per session on s
     const config = await (await api(first.token, '/config')).json();
     assert.deepEqual(config, { enabled: true, publicKey: keys.publicKey });
     assert.equal(JSON.stringify(config).includes(keys.privateKey), false);
+    const status = async (token, sub) => (await (await api(token, '/subscriptions/status', 'POST', { endpoint: sub.endpoint })).json()).active;
+    assert.equal(await status(first.token, a), true);
+    assert.equal(await status(second.token, a), false);
+    assert.equal((await api(first.token, '/subscriptions', 'DELETE', { endpoint: a.endpoint })).status, 204);
+    assert.equal(await status(first.token, a), false);
+    assert.equal(await status(second.token, b), true);
+    assert.equal((await api(first.token, '/subscriptions', 'POST', { ...a, userId: first.body.user.id })).status, 204);
     assert.equal((await api(first.token, '/subscriptions', 'POST', { ...a, userId: first.body.user.id, endpoint: 'http://127.0.0.1/private' })).status, 400);
     assert.equal((await api(first.token, '/subscriptions', 'POST', { ...a, userId: other.body.user.id })).status, 409);
     const claim = (token, message) => api(token, '/validate', 'POST', { ...message, claim: true });

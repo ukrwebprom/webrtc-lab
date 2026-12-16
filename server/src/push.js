@@ -101,6 +101,13 @@ export function createPush({ auth, publicKey = '', privateKey = '', subject = ''
     next();
   });
   router.get('/config', (req, res) => res.json({ enabled, publicKey: enabled ? publicKey : null }));
+  router.post('/subscriptions/status', (req, res) => {
+    const endpoint = req.body?.endpoint;
+    if (typeof endpoint !== 'string') return res.sendStatus(400);
+    const active = db.prepare('SELECT 1 FROM push_subscriptions WHERE endpoint=? AND session_hash=? AND user_id=?')
+      .get(endpoint, req.session.tokenHash, req.session.user.id);
+    res.json({ active: enabled && Boolean(active) });
+  });
   router.post('/validate', (req, res) => {
     const { deliveryId, callId, type, claim } = req.body || {};
     const item = deliveries.get(deliveryId);
