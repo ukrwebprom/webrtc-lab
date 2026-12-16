@@ -109,6 +109,11 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
       for (const type of [report.localType, report.remoteType]) expect(type).toMatch(/^(host|srflx|prflx|relay)$/);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
+    const stats = async () => (await alice.request.get('http://localhost:5174/api/admin/statistics?period=all')).json();
+    const during = await stats();
+    expect(during.live.activeCalls).toBe(1);
+    expect(during.totals.connected).toBe(1);
+    expect(during.totals.accepted).toBe(1);
     await alice.getByRole('button', { name: 'Mute', exact: true }).click();
     expect(await alice.evaluate(() => window.testStreams.at(-1).getAudioTracks()[0].enabled)).toBe(false);
     await alice.getByRole('button', { name: 'Unmute', exact: true }).click();
@@ -122,6 +127,8 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
       expect(await page.evaluate(() => window.testPeers.every((pc) => pc.connectionState === 'closed'))).toBe(true);
     }
     await expect(alice.locator('.MuiSnackbar-root')).toContainText('Bob');
+    expect((await stats()).totals.durationMs).toBeGreaterThan(0);
+    expect((await stats()).live.activeCalls).toBe(0);
     await expect(bob.locator('.MuiSnackbar-root')).toContainText('Alice');
     await bob.getByRole('button', { name: 'Close notification' }).click();
     await expect(bob.locator('.MuiSnackbar-root')).not.toBeVisible();
@@ -149,6 +156,13 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     await expect(bob.getByRole('heading', { name: 'Connect' })).toBeVisible();
     await expect(alice.locator('.call-panel')).not.toBeVisible();
     expect(await alice.evaluate(() => window.testStreams.at(-1).getTracks()[0].readyState)).toBe('ended');
+    const dashboard = await contexts[0].newPage();
+    await dashboard.goto('http://localhost:5174/admin');
+    const chart = dashboard.getByRole('slider', { name: 'Попытки звонков' });
+    await expect(chart).toBeVisible();
+    await chart.press('ArrowLeft');
+    await expect(chart).toHaveAttribute('aria-valuenow', '6');
+    await dashboard.screenshot({ path: testInfo.outputPath('statistics.png'), fullPage: true });
     expect(errors).toEqual([]);
   } finally { await Promise.all(contexts.map(context => context.close())); }
 });

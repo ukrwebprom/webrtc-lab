@@ -35,6 +35,7 @@ test('owner switches and returns, other devices stay signed in, Test User can ca
     await owner.getByRole('button', { name: 'Account menu' }).click();
     await Promise.all([owner.waitForEvent('domcontentloaded'), owner.getByRole('menuitem', { name: 'Switch to Test User' }).click()]);
     await expect.poll(async () => (await session(owner)).user?.name).toBe('Test User');
+    expect((await owner.request.get('http://localhost:5174/api/admin/statistics')).status()).toBe(403);
     await expect.poll(async () => (await session(tab)).user?.name).toBe('Test User');
     await expect(owner.locator('header[data-connected="true"]')).toBeVisible();
     await owner.getByText('Продолжить', { exact: true }).click();

@@ -7,6 +7,8 @@ import { io } from 'socket.io-client';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createAuth } from '../../../server/src/auth.js';
+import { adminEmail } from '../../../server/src/statistics.js';
 
 test('password account, desktop and cookie survive a production server restart', { timeout: 20000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'connect-restart-'));
@@ -19,6 +21,15 @@ test('password account, desktop and cookie survive a production server restart',
   const password = 'temporary-test-value';
   let connectId, account, contactId;
   try {
+    const seed = createAuth({ dbPath: join(dir, 'db.sqlite'), clientId: 'test',
+      verifyToken: async credential => ({ sub: 'owner', name: 'Owner', email: adminEmail, email_verified: credential === 'verified' }) });
+    const ownerCookies = {};
+    for (const credential of ['unverified', 'verified']) {
+      await seed.login({ headers: {}, body: { credential } }, {
+        cookie(name, value) { ownerCookies[credential] = name + '=' + value; return this; }, json() {},
+      });
+    }
+    seed.db.close();
     for (const restart of [false, true]) {
       const server = spawn(process.execPath, [fileURLToPath(new URL('../../../server/src/index.js', import.meta.url))], {
         env: { ...process.env, NODE_ENV: 'production', PORT: '3105', HOST: '127.0.0.1', SQLITE_PATH: join(dir, 'db.sqlite') },
@@ -26,6 +37,19 @@ test('password account, desktop and cookie survive a production server restart',
       try {
         await Promise.race([once(server.stdout, 'data'), once(server, 'exit').then(() => { throw Error('Startup failed'); })]);
         const guest = await request('auth/session', '', {});
+        const dashboard = cookie => fetch(base + '/admin', { headers: { cookie } });
+        assert.equal((await dashboard('')).status, 401);
+        assert.equal((await dashboard(token(guest))).status, 403);
+        assert.equal((await request('admin/statistics', ownerCookies.unverified)).status, 403);
+        assert.equal((await dashboard(ownerCookies.verified)).status, 200);
+        const stats = await request('admin/statistics?period=all', ownerCookies.verified);
+        assert.match(stats.headers.get('cache-control'), /no-store/);
+        const { totals, live } = await stats.json();
+        assert.equal(totals.guests, restart ? 3 : 1);
+        assert.equal(totals.accounts, restart ? 1 : 0);
+        assert.equal(totals.reserved, restart ? 1 : 0);
+        assert.equal(live.google, 1);
+        assert.equal(live.password, restart ? 1 : 0);
         if (!restart) {
           const malformed = await fetch(base + '/api/auth/reserve', { method: 'POST',
             headers: { origin: base, cookie: token(guest), 'Content-Type': 'application/json' },
@@ -37,6 +61,7 @@ test('password account, desktop and cookie survive a production server restart',
           assert.equal(reserved.status, 200);
           assert.match(reserved.headers.get('set-cookie'), /HttpOnly; Secure; SameSite=Lax/i);
           account = token(reserved);
+          assert.equal((await request('admin/statistics', account)).status, 403);
           assert.equal((await (await request('auth/session', token(guest))).json()).user, null);
           const peer = await request('auth/session', '', {});
           contactId = (await peer.json()).user.connectId;

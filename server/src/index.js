@@ -9,6 +9,7 @@ import { createContacts } from './contacts.js';
 import { createPresence } from './presence.js';
 import { createMissedCalls } from './missed-calls.js';
 import { createPush } from './push.js';
+import { adminEmail, createStatistics } from './statistics.js';
 
 // Load the repository's local settings regardless of the launch directory.
 // Existing environment variables take precedence; production uses systemd's EnvironmentFile.
@@ -33,7 +34,8 @@ function recipient(value) {
   const number = typeof value === 'string' ? value.replace(/\s/g, '') : '';
   return /^[1-9]\d{7}$/.test(number) && lookup.get(Number(number), Date.now());
 }
-const registerCallHandlers = registerCalls(io, users, missed, auth.activeCalls, recipient, push);
+const statistics = createStatistics(auth.db, users);
+const registerCallHandlers = registerCalls(io, users, missed, auth.activeCalls, recipient, push, statistics);
 const presence = createPresence(users, () => contacts.broadcast());
 const contacts = createContacts({ auth, io, users, presence });
 app.use(express.json({ limit: '24kb' }));
@@ -104,6 +106,26 @@ app.post('/api/auth/name', (req, res) => {
 app.use('/api/contacts', contacts.router);
 app.use('/api/missed-calls', missed.router);
 app.use('/api/push', push.router);
+const owner = auth.db.prepare(`SELECT 1 FROM users WHERE id=? AND lower(email)=?
+  AND google_id IS NOT NULL AND google_id NOT GLOB 'guest:*' AND google_id NOT GLOB 'local:*'`);
+app.use(['/admin', '/api/admin'], (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  const current = auth.session(req);
+  if (current?.emailVerified && !current.originalUserId && current.user.type === 'registered' &&
+      owner.get(current.user.id, adminEmail)) return next();
+  res.status(current ? 403 : 401);
+  if (req.baseUrl === '/admin') {
+    return res.send('<meta charset="utf-8"><p>Доступ только для владельца. <a href="/">Войдите в Connect через Google</a> и вернитесь на эту страницу.</p>');
+  }
+  res.json({ error: 'Нет доступа' });
+});
+app.get('/admin', (req, res) => res.sendFile('index.html', { root: clientDist }));
+app.get('/api/admin/statistics', (req, res) => {
+  const period = req.query.period ?? 'today';
+  const data = typeof period === 'string' && statistics.snapshot(period);
+  if (!data) return res.sendStatus(400);
+  res.json(data);
+});
 app.get('/api/auth/config', (req, res) => res.json({ clientId: process.env.GOOGLE_CLIENT_ID || '' }));
 app.get('/api/auth/session', (req, res) => res.set('Cache-Control', 'no-store').json(auth.sessionView(auth.session(req))));
 for (const [path, returning] of [['switch-test-user', false], ['return-to-account', true]]) {
@@ -148,6 +170,7 @@ io.use((socket, next) => {
 io.on('connection', (socket) => {
   const { id, name, avatarUrl, type, connectId } = socket.data.user;
   users.set(socket.id, { id: socket.id, userId: id, name, avatarUrl, type, connectId });
+  if (type === 'registered') statistics.activity([id]);
   socket.use((packet, next) => {
     const current = auth.session(socket.request);
     if (!current) { socket.disconnect(true); return; }
@@ -159,6 +182,8 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => { users.delete(socket.id); presence.disconnect(socket.data.user.id); });
   presence.connect(socket.data.user.id);
 });
+statistics.activity();
+setInterval(() => statistics.activity(), 60000).unref();
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 app.get('/sw.js', (req, res) => res.set('Cache-Control', 'no-store').sendFile('sw.js', { root: clientDist }));
 app.get(/^\/call(?:\/.*)?$/, (req, res) => res.sendFile('index.html', { root: clientDist }));

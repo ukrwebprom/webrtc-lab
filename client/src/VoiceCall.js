@@ -13,13 +13,14 @@ const reasons = {
 export const idleCall = { status: 'Disconnected', peer: null, busy: false, incoming: false, muted: false, startedAt: null, message: '', playbackBlocked: false };
 export const isIncomingCall = (state) => Boolean(state.peer && state.busy && state.incoming && state.status === 'Calling');
 
-async function reportAudio(call, connected) {
+async function reportAudio(call, connected, socket) {
   if (call.reported || !call.setupAt) return;
   call.reported = true;
   const pc = call.pc;
   const result = { callId: call.id, connected, elapsedMs: Date.now() - call.setupAt,
     iceState: pc?.iceConnectionState ?? 'not-started' };
   if (connected) {
+    if (socket.connected) socket.emit('call:audio-connected', { callId: call.id });
     try {
       const stats = await pc.getStats();
       const entries = [...stats.values()];
@@ -190,7 +191,7 @@ export class VoiceCall {
     pc.onconnectionstatechange = () => {
       if (this.current !== call) return;
       if (pc.connectionState === 'connected') {
-        reportAudio(call, true);
+        reportAudio(call, true, this.socket);
         clearTimeout(call.timer);
         clearTimeout(call.disconnectTimer);
         this.update({ status: 'Connected', message: '', startedAt: this.state.startedAt || Date.now() });
@@ -263,14 +264,16 @@ export class VoiceCall {
     this.finish(message);
   }
 
-  finish(message = 'Звонок завершён.', notify = true) {
+  finish(message, notify = true) {
     this.ringtone?.stop();
     const call = this.current;
     if (!call) return;
     console.info('call.finish', call.id);
     reportAudio(call, false);
     this.current = null;
-    if (notify && this.socket.connected) this.socket.emit('call:hangup', { callId: call.id });
+    if (notify && this.socket.connected) this.socket.emit('call:hangup', {
+      callId: call.id, setupFailed: Boolean(call.setupAt && !this.state.startedAt && message),
+    });
     clearTimeout(call.timer);
     clearTimeout(call.disconnectTimer);
     if (call.pc) {
@@ -283,7 +286,7 @@ export class VoiceCall {
     call.stream?.getTracks().forEach((track) => { track.onended = null; track.stop(); });
     this.audio.pause();
     this.audio.srcObject = null;
-    this.update({ ...idleCall, peer: call.peer, message });
+    this.update({ ...idleCall, peer: call.peer, message: message ?? 'Звонок завершён.' });
   }
 
   dispose() {

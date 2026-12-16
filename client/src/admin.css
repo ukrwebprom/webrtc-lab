@@ -1,0 +1,50 @@
+.connect-admin {
+  max-width: 1180px;
+  margin: auto;
+  padding: 0 clamp(12px, 3vw, 32px) 40px;
+  color: #172d36;
+  font: 14px/1.45 Roboto, Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.connect-admin header, .admin-controls, .admin-dates {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.connect-admin header {
+  height: 64px;
+  border-bottom: 1px solid #e1e8e9;
+  margin-bottom: 26px;
+  color: #58696d;
+  font-size: 12px;
+}
+.connect-admin header img { width: 110px; max-height: 34px; }
+.admin-controls { gap: 16px; flex-wrap: wrap; }
+.admin-controls .MuiToggleButton-root { text-transform: none; padding: 8px 14px; color: #30464c; }
+.admin-controls .MuiToggleButton-root.Mui-selected { background: #d8f1f0; color: #11585c; }
+.connect-admin section, .connect-admin footer { margin-top: 28px; }
+.connect-admin h2 { font-size: 17px; margin-bottom: 12px; }
+.connect-admin .MuiPaper-root { border-radius: 12px; padding: 16px; color: inherit; border-color: #dce5e6; }
+.admin-cards, .admin-charts { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.admin-cards .MuiPaper-root { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
+.admin-cards span { color: #516569; font-size: 13px; }
+.admin-cards strong { font-size: clamp(20px, 2vw, 26px); line-height: 1.2; overflow-wrap: anywhere; }
+.admin-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.admin-charts h3 { font-size: 15px; margin: 0 0 12px; }
+.admin-result { display: grid; grid-template-columns: minmax(105px, 35%) auto minmax(32px, max-content); gap: 10px; align-items: center; margin-top: 14px; font-size: 13px; }
+.admin-result .MuiLinearProgress-root { border-radius: 5px; height: 9px; }
+.admin-result b { text-align: right; }
+.admin-empty { min-height: 174px; display: grid; place-items: center; color: #596c70; }
+.admin-readout { text-align: right; color: #11676b; }
+.admin-plot { display: flex; margin: 10px 0 6px; height: 132px; }
+.admin-scale, .admin-dates { font-size: 11px; color: #54696d; }
+.admin-scale { display: flex; flex-direction: column; justify-content: space-between; margin-right: 8px; }
+.admin-column { display: flex; flex: 1; align-items: end; justify-content: center; border-block: 1px solid #e1e8e9; }
+.admin-column div { width: 78%; max-width: 44px; border-radius: 3px 3px 0 0; }
+@media (max-width: 760px) {
+  .admin-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .admin-charts { grid-template-columns: minmax(0, 1fr); }
+  .connect-admin .MuiPaper-root { padding: 12px; }
+  .admin-controls .MuiToggleButtonGroup-root { width: 100%; }
+  .admin-controls .MuiToggleButton-root { flex: 1 1 auto; padding: 8px 3px; font-size: 12px; }
+}
