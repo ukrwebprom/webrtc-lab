@@ -29,7 +29,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
-import { ReserveIdDialog } from './ReserveIdDialog.jsx';
+import { ReserveIdDialog, ReservedDialog, PasswordLogin } from './ReserveIdDialog.jsx';
 import SvgIcon from '@mui/material/SvgIcon';
 import Snackbar from '@mui/material/Snackbar';
 import Badge from '@mui/material/Badge';
@@ -48,7 +48,7 @@ async function openSession() {
   return data;
 }
 
-function GuestPanel({ user, notice, dial }) {
+function GuestPanel({ user, notice, dial, authenticate }) {
   const nameInput = useRef(null);
   const [initialName, setInitialName] = useState(null);
   const formattedId = user.connectId.slice(0, 4) + ' ' + user.connectId.slice(4);
@@ -69,7 +69,7 @@ function GuestPanel({ user, notice, dial }) {
         setInitialName(nameInput.current?.value ?? '');
       }}>Закрепить Connect ID</Link>
     </Box>
-    {initialName !== null && <ReserveIdDialog formattedId={formattedId} initialName={initialName}
+    {initialName !== null && <ReserveIdDialog formattedId={formattedId} initialName={initialName} authenticate={authenticate}
       onClose={() => setInitialName(null)} />}
   </Box>;
 }
@@ -92,6 +92,30 @@ export default function App() {
   const [pushNotice, setPushNotice] = useState('');
   const [clientId, setClientId] = useState('');
   const [signup, setSignup] = useState(false);
+  const authenticating = useRef(false);
+  const [reserved, setReserved] = useState(false);
+  async function authenticate(action, fields) {
+    if (authenticating.current) return;
+    authenticating.current = true;
+    try {
+      const response = await apiFetch('/api/auth/' + action, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.user) return data?.error || 'Не удалось выполнить запрос.';
+      // Retire the guest socket before its delayed disconnect can reload the success dialog.
+      socketRef.current?.disconnect();
+      try { localStorage.setItem('connect:account-changed', crypto.randomUUID()); } catch {}
+      if (action === 'login') {
+        window.location.reload();
+        return;
+      }
+      setReserved(true);
+      setAccountActions(data);
+      setUser(data.user);
+    } catch { return 'Не удалось связаться с сервером.'; }
+    finally { authenticating.current = false; }
+  }
   const [googleButton, setGoogleButton] = useState(null);
   const [loginError, setLoginError] = useState('');
   const [online, setOnline] = useState(false);
@@ -205,7 +229,7 @@ export default function App() {
     socket.on('desktop:update', onSnapshot);
     socket.on('missed:update', updateMissed);
     socket.on('disconnect', (reason) => {
-      if (guest && reason === 'io server disconnect') window.location.reload();
+      if (guest && reason === 'io server disconnect' && !authenticating.current) window.location.reload();
       setOnline(false);
       if (socket.active) retry();
     });
@@ -339,10 +363,12 @@ export default function App() {
           </Box>
         </Toolbar>
       </AppBar>
-      {!guest && <Onboarding key={'setup-' + user.id} user={user} busy={call.busy} settings={settings} onClose={() => setSettings(false)} />}
+      {reserved && <ReservedDialog id={user.connectId} onContinue={() => setReserved(false)} />}
+      {!guest && !reserved && <Onboarding key={'setup-' + user.id} user={user} busy={call.busy} settings={settings} onClose={() => setSettings(false)} />}
       {guest && <Dialog open={signup} onClose={() => setSignup(false)} maxWidth="xs" aria-labelledby="signup-title">
         <DialogTitle id="signup-title">Sign Up</DialogTitle>
         <DialogContent>
+          <PasswordLogin authenticate={authenticate} />
           <p>Зарегистрируйтесь через Google, чтобы получить постоянный Connect ID и сохранять контакты. Если у вас уже есть аккаунт, войдите через ту же кнопку.</p>
           <Box ref={setGoogleButton} sx={{ display: 'flex', justifyContent: 'center' }} />
           {!clientId && <p>Вход через Google пока недоступен.</p>}
@@ -371,7 +397,7 @@ export default function App() {
         </Dialog>
         {invitation ? <Box sx={{ mx: 'auto', width: 'min(340px, 90%)', pt: '8vh' }}>
           <DirectCall {...dial} />
-        </Box> : guest ? <GuestPanel dial={dial} user={user} notice={setPushNotice} /> : <ContactDesktop contacts={contacts} folders={folders} missedCalls={missed.calls} revision={revision} onSnapshot={onSnapshot} online={online} callBusy={call.busy}
+        </Box> : guest ? <GuestPanel dial={dial} user={user} notice={setPushNotice} authenticate={authenticate} /> : <ContactDesktop contacts={contacts} folders={folders} missedCalls={missed.calls} revision={revision} onSnapshot={onSnapshot} online={online} callBusy={call.busy}
           onCall={(peer) => voiceRef.current?.start(peer)} onError={setError}
           onAddContact={() => setAddContactOpen(true)} onCreateFolder={() => setCreateFolderOpen(true)} />}
         {call.peer && call.busy && !isIncomingCall(call) && (

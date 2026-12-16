@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test.use({ storageState: { cookies: [], origins: [] } });
-const login = (context, id = 4) => context.addCookies([{ name: 'connect_session', value: String(id).repeat(64), url: 'http://localhost:5174', httpOnly: true }]);
+const login = (context, token = '4'.repeat(64)) => context.addCookies([{ name: 'connect_session', value: token, url: 'http://localhost:5174', httpOnly: true }]);
 const welcome = page => page.getByRole('dialog', { name: 'Всё готово!' });
 
 test('first Google login, dismissed installation, reload, account and browser isolation', async ({ page, context, browser }) => {
@@ -39,7 +39,8 @@ test('first Google login, dismissed installation, reload, account and browser is
   await page.reload();
   await expect(page.locator('header[data-connected="true"]')).toBeVisible();
   await expect(welcome(page)).toHaveCount(0);
-  await login(context, 2);
+  // calls.spec.js explicitly revokes the primary session of account 2.
+  await login(context, '2'.repeat(63) + 'a');
   await page.reload();
   await expect(welcome(page)).toBeVisible();
   await login(context);

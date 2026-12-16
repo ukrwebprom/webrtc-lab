@@ -1,15 +1,32 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomInt, createHash } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
+import { passwordAuth } from './passwords.js';
 
 const lifetime = 30 * 24 * 60 * 60 * 1000;
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 export function createAuth({ dbPath, clientId, verifyToken, secure = false, testUserOwnerEmail = '' }) {
   const db = new DatabaseSync(dbPath);
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;
-    CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, google_id TEXT NOT NULL UNIQUE, connect_id INTEGER NOT NULL UNIQUE, email TEXT NOT NULL, display_name TEXT NOT NULL, avatar_url TEXT NOT NULL, created_at TEXT NOT NULL, last_login_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, google_id TEXT UNIQUE, connect_id INTEGER NOT NULL UNIQUE, email TEXT, display_name TEXT NOT NULL, avatar_url TEXT NOT NULL, created_at TEXT NOT NULL, last_login_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);`);
+  if (db.prepare('PRAGMA table_info(users)').all().some(f => ['google_id', 'email'].includes(f.name) && f.notnull)) {
+    // Rebuild the parent without cascading DELETE to sessions, contacts or subscriptions.
+    db.exec('PRAGMA foreign_keys = OFF');
+    try {
+      transaction(() => {
+        db.exec(`CREATE TABLE users_new (id INTEGER PRIMARY KEY, google_id TEXT UNIQUE, connect_id INTEGER NOT NULL UNIQUE, email TEXT, display_name TEXT NOT NULL, avatar_url TEXT NOT NULL, created_at TEXT NOT NULL, last_login_at TEXT NOT NULL);
+          INSERT INTO users_new SELECT id, google_id, connect_id, email, display_name, avatar_url, created_at, last_login_at FROM users;
+          DROP TABLE users;
+          ALTER TABLE users_new RENAME TO users;`);
+        if (db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Invalid user references');
+      });
+    } finally { db.exec('PRAGMA foreign_keys = ON'); }
+  }
+  db.exec(`CREATE TABLE IF NOT EXISTS password_credentials (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    salt BLOB NOT NULL, digest BLOB NOT NULL)`);
   const fields = db.prepare('PRAGMA table_info(sessions)').all().map((field) => field.name);
   if (!fields.includes('guest_named')) db.exec(`ALTER TABLE sessions ADD COLUMN guest_named INTEGER NOT NULL DEFAULT 0;
     UPDATE sessions SET guest_named = 1 WHERE user_id IN
@@ -69,10 +86,10 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false, test
     const row = db.prepare('SELECT users.*, sessions.expires_at, sessions.original_user_id, sessions.email_verified, sessions.guest_named FROM sessions JOIN users ON users.id = sessions.user_id WHERE token_hash = ? AND expires_at > ?').get(tokenHash, activeCalls.has(tokenHash) ? 0 : Date.now());
     if (!row) return null;
     const owner = row.original_user_id ? db.prepare('SELECT * FROM users WHERE id = ?').get(row.original_user_id) : row;
-    const permitted = Boolean(ownerEmail && row.email_verified && owner?.email.toLowerCase() === ownerEmail && owner.google_id !== testGoogleId);
+    const permitted = Boolean(ownerEmail && row.email_verified && owner?.email?.toLowerCase() === ownerEmail && owner.google_id !== testGoogleId);
     // A removed permission must also revoke access to an already switched session.
     if (row.google_id === testGoogleId && (!row.original_user_id || !permitted)) return null;
-    const identity = row.google_id.startsWith('guest:') ? { type: 'guest', named: Boolean(row.guest_named) } : { type: 'registered' };
+    const identity = row.google_id?.startsWith('guest:') ? { type: 'guest', named: Boolean(row.guest_named) } : { type: 'registered' };
     return { user: { ...publicUser(row), ...identity }, tokenHash, expiresAt: row.expires_at, originalUserId: row.original_user_id,
       emailVerified: row.email_verified, canSwitchToTestUser: permitted && !row.original_user_id,
       canReturnToMyAccount: permitted && Boolean(row.original_user_id) };
@@ -100,6 +117,13 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false, test
       current = session({ headers: { cookie: 'connect_session=' + token } });
     }
     return res.cookie('connect_session', token, { ...cookieOptions, maxAge: day }).json(sessionView(current));
+  }
+  function rotate(old, userId, token, verified = false) {
+    if (old) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(old.tokenHash);
+    db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, email_verified) VALUES (?, ?, ?, ?)').run(hash(token), userId, Date.now() + lifetime, verified ? 1 : 0);
+  }
+  function sendSession(res, token) {
+    res.cookie('connect_session', token, cookieOptions).json(sessionView(session({ headers: { cookie: 'connect_session=' + token } })));
   }
   async function login(req, res) {
     if (!clientId || typeof req.body?.credential !== 'string' || req.body.credential.length > 20000) return res.status(400).json({ error: 'Invalid credential' });
@@ -129,11 +153,10 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false, test
         }
       }
       user = db.prepare('SELECT * FROM users WHERE google_id = ?').get(profile.sub);
-      if (old) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(old.tokenHash);
-      db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, email_verified) VALUES (?, ?, ?, ?)').run(hash(token), user.id, Date.now() + lifetime, profile.email_verified === true ? 1 : 0);
+      rotate(old, user.id, token, profile.email_verified === true);
       return old;
     });
-    res.cookie('connect_session', token, cookieOptions).json(sessionView(session({ headers: { cookie: `connect_session=${token}` } })));
+    sendSession(res, token);
     return previous;
   }
   function sessionView(current) {
@@ -165,5 +188,6 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false, test
     res.status(204).end();
     return current;
   }
-  return { db, activeCalls, cleanup, bootstrap, session, sessionView, switchAccount, login, logout, publicUser };
+  const password = passwordAuth({ db, session, transaction, rotate, sendSession });
+  return { db, activeCalls, cleanup, bootstrap, session, sessionView, switchAccount, login, logout, publicUser, password };
 }

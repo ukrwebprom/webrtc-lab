@@ -37,7 +37,8 @@ for (const width of [320, 390, 1440]) {
     await setup.getByLabel('Скрыть пароль').click();
     await expect(password).toHaveAttribute('type', 'password');
     await setup.getByLabel('Повторите пароль').fill('example');
-    await expect(setup.getByText('Закрепить ID')).toBeDisabled();
+    await setup.getByText('Закрепить ID').click();
+    await expect(setup.getByRole('alert')).toContainText('12 символов');
     expect(await setup.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await setup.getByText('Отмена').click();
     await reserve.click();
@@ -57,3 +58,56 @@ for (const width of [320, 390, 1440]) {
     }
   });
 }
+
+test('reserve the current ID, onboarding, second device, sign out and sign in', async ({ page, browser }) => {
+  const password = 'example-1234';
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/');
+  const id = (await page.getByLabel('Скопировать Connect ID').textContent()).trim();
+  await page.getByLabel('Ваше имя').fill('Alex');
+  await page.getByRole('link', { name: 'Закрепить Connect ID' }).click();
+  await page.getByLabel('Пароль', { exact: true }).fill(password);
+  await page.getByLabel('Повторите пароль').fill('another-password');
+  await page.getByText('Закрепить ID').click();
+  await expect(page.getByRole('alert')).toContainText('не совпадают');
+  await page.getByLabel('Повторите пароль').fill(password);
+  await page.getByText('Закрепить ID').click();
+  const success = page.getByRole('dialog', { name: 'Теперь этот ID ваш!' });
+  await expect(success.getByLabel('Скопировать Connect ID')).toHaveText(id);
+  await success.getByText('Продолжить').click();
+  await page.getByRole('dialog', { name: 'Всё готово!' }).getByText('Продолжить').click();
+  const caller = await browser.newPage({ permissions: ['microphone'] });
+  try {
+    await caller.goto('/');
+    await caller.getByLabel('Ваше имя').fill('Guest caller');
+    await caller.getByLabel('Connect ID собеседника').fill(id);
+    await caller.getByText('Позвонить', { exact: true }).click();
+    await page.getByLabel('Accept', { exact: true }).click();
+    await expect(caller.getByText('Connected', { exact: true })).toBeVisible({ timeout: 15000 });
+    await caller.getByText('Hang up').click();
+    await expect(page.locator('.call-panel')).toHaveCount(0);
+  } finally { await caller.close(); }
+  const connected = async p => {
+    await expect(p.locator('header[data-connected="true"]')).toBeVisible();
+    await p.getByLabel('Account menu').click();
+    await expect(p.getByText(id, { exact: true })).toBeVisible();
+  };
+  const login = async p => {
+    await p.getByText('Sign Up', { exact: true }).click();
+    await p.locator('input[name="connectId"]').fill(id);
+    await p.locator('input[name="password"]').fill(password);
+    await p.getByRole('button', { name: 'Войти', exact: true }).click();
+  };
+  await connected(page);
+  const other = await browser.newPage();
+  try {
+    await other.goto('/');
+    await login(other);
+    await other.getByRole('dialog', { name: 'Всё готово!' }).getByText('Продолжить').click();
+    await connected(other);
+    await page.getByText('Sign out').click();
+    await login(page);
+    await connected(page);
+    await expect(other.locator('header[data-connected="true"]')).toBeVisible();
+  } finally { await other.close(); }
+});

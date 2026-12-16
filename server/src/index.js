@@ -27,7 +27,7 @@ const users = new Map();
 const push = createPush({ auth, publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY, subject: process.env.VAPID_SUBJECT });
 const missed = createMissedCalls({ auth, io });
 const lookup = auth.db.prepare(`SELECT id, connect_id, display_name, avatar_url FROM users
-  WHERE connect_id = ? AND (google_id NOT GLOB 'guest:*' OR EXISTS
+  WHERE connect_id = ? AND (google_id IS NULL OR google_id NOT GLOB 'guest:*' OR EXISTS
   (SELECT 1 FROM sessions WHERE user_id = users.id AND expires_at > ?))`);
 function recipient(value) {
   const number = typeof value === 'string' ? value.replace(/\s/g, '') : '';
@@ -37,6 +37,13 @@ const registerCallHandlers = registerCalls(io, users, missed, auth.activeCalls, 
 const presence = createPresence(users, () => contacts.broadcast());
 const contacts = createContacts({ auth, io, users, presence });
 app.use(express.json({ limit: '24kb' }));
+// Parser errors may include fragments of the request body. Never log those for credentials.
+app.use(['/api/auth/reserve', '/api/auth/login'], (error, req, res, next) => {
+  if (error.type === 'entity.parse.failed' || error.type === 'entity.too.large') {
+    return res.status(error.status).json({ error: 'Некорректный запрос.' });
+  }
+  next(error);
+});
 // Reject cross-origin state-changing requests; same-origin fetch supplies this header.
 app.use(['/api/auth', '/api/contacts', '/api/missed-calls', '/api/push'], (req, res, next) => {
   if (req.method !== 'GET' && req.get('origin') !== `${req.get('x-forwarded-proto') || req.protocol}://${req.get('host')}`) return res.sendStatus(403);
@@ -68,11 +75,14 @@ function cleanupGuests() {
 }
 cleanupGuests();
 setInterval(cleanupGuests, 60000).unref();
+function sourceIp(req) {
+  const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.ip);
+  return local && req.get('x-forwarded-for')?.split(',').pop().trim() || req.ip;
+}
 app.post('/api/auth/session', (req, res) => {
   res.set('Cache-Control', 'no-store');
   auth.bootstrap(req, res, () => {
-    const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.ip);
-    const ip = local && req.get('x-forwarded-for')?.split(',').pop().trim() || req.ip;
+    const ip = sourceIp(req);
     const window = creations.get(ip) || { count: 0, until: Date.now() + 600000 };
     creations.set(ip, window);
     return ++window.count <= 30;
@@ -105,6 +115,16 @@ for (const [path, returning] of [['switch-test-user', false], ['return-to-accoun
         socket.disconnect(true);
       }
     }
+  });
+}
+for (const action of ['reserve', 'login']) {
+  app.post('/api/auth/' + action, async (req, res) => {
+    const old = await auth.password(req, res, action === 'reserve', sourceIp(req));
+    if (!old) return;
+    for (const socket of io.sockets.sockets.values()) {
+      if (socket.data.sessionHash === old.tokenHash) socket.disconnect(true);
+    }
+    if (action === 'reserve') contacts.broadcast();
   });
 }
 app.post('/api/auth/google', async (req, res) => {

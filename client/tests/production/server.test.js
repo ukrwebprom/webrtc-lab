@@ -4,6 +4,64 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { io } from 'socket.io-client';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+test('password account, desktop and cookie survive a production server restart', { timeout: 20000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'connect-restart-'));
+  const base = 'http://127.0.0.1:3105';
+  const request = (path, cookie = '', body) => fetch(base + '/api/' + path, {
+    method: body ? 'POST' : 'GET', headers: { origin: base, cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const token = response => response.headers.get('set-cookie').split(';')[0];
+  const password = 'temporary-test-value';
+  let connectId, account, contactId;
+  try {
+    for (const restart of [false, true]) {
+      const server = spawn(process.execPath, [fileURLToPath(new URL('../../../server/src/index.js', import.meta.url))], {
+        env: { ...process.env, NODE_ENV: 'production', PORT: '3105', HOST: '127.0.0.1', SQLITE_PATH: join(dir, 'db.sqlite') },
+      });
+      try {
+        await Promise.race([once(server.stdout, 'data'), once(server, 'exit').then(() => { throw Error('Startup failed'); })]);
+        const guest = await request('auth/session', '', {});
+        if (!restart) {
+          const malformed = await fetch(base + '/api/auth/reserve', { method: 'POST',
+            headers: { origin: base, cookie: token(guest), 'Content-Type': 'application/json' },
+            body: '{"password":' + password });
+          assert.equal(malformed.status, 400);
+          assert.equal((await malformed.text()).includes(password), false);
+          connectId = (await guest.json()).user.connectId;
+          const reserved = await request('auth/reserve', token(guest), { connectId, password, confirmation: password, name: 'Alex' });
+          assert.equal(reserved.status, 200);
+          assert.match(reserved.headers.get('set-cookie'), /HttpOnly; Secure; SameSite=Lax/i);
+          account = token(reserved);
+          assert.equal((await (await request('auth/session', token(guest))).json()).user, null);
+          const peer = await request('auth/session', '', {});
+          contactId = (await peer.json()).user.connectId;
+          assert.ok((await request('contacts', account, { connectId: contactId })).ok);
+          assert.ok((await request('contacts/folders', account, { name: 'Friends' })).ok);
+        } else {
+          assert.equal((await (await request('auth/session', account)).json()).user.connectId, connectId);
+          const login = await request('auth/login', token(guest), { connectId, password });
+          assert.equal(login.status, 200);
+          const desktop = await (await request('contacts/desktop', token(login))).json();
+          assert.equal(desktop.contacts[0].connectId, contactId);
+          assert.equal(desktop.folders[0].name, 'Friends');
+          assert.equal((await request('push/config', token(login))).status, 200);
+          assert.equal((await request('call/' + connectId, token(login))).status, 409);
+        }
+      } finally {
+        if (server.exitCode === null) {
+          const exit = once(server, 'exit');
+          server.kill();
+          await exit;
+        }
+      }
+    }
+  } finally { rmSync(dir, { recursive: true }); }
+});
 
 test('production serves assets, API and Socket.IO on one port', { timeout: 15000 }, async () => {
   const server = spawn(process.execPath, [fileURLToPath(new URL('../../../server/src/index.js', import.meta.url))], {
