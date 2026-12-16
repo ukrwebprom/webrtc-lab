@@ -28,6 +28,8 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import Button from '@mui/material/Button';
+import Link from '@mui/material/Link';
+import { ReserveIdDialog } from './ReserveIdDialog.jsx';
 import SvgIcon from '@mui/material/SvgIcon';
 import Snackbar from '@mui/material/Snackbar';
 import Badge from '@mui/material/Badge';
@@ -47,17 +49,28 @@ async function openSession() {
 }
 
 function GuestPanel({ user, notice, dial }) {
+  const nameInput = useRef(null);
+  const [initialName, setInitialName] = useState(null);
+  const formattedId = user.connectId.slice(0, 4) + ' ' + user.connectId.slice(4);
   return <Box sx={{ mx: 'auto', width: 'min(340px, 90%)', pt: '10vh', textAlign: 'center' }}>
     <Box sx={{ color: '#60646c' }}>Временный Connect ID</Box>
     <Button aria-label="Скопировать Connect ID" sx={{ fontSize: 28, letterSpacing: 2, mb: 2 }}
       onClick={async () => {
         try { await navigator.clipboard.writeText(user.connectId); notice('Connect ID скопирован'); }
         catch { notice('Не удалось скопировать Connect ID.'); }
-      }}>{user.connectId.slice(0, 4)} {user.connectId.slice(4)}
+      }}>{formattedId}
       <SvgIcon sx={{ ml: 1 }}><path d="M16 1H4v14h2V3h10V1zm4 4H8v18h12V5zm-2 2v14h-8V7z" /></SvgIcon>
     </Button>
-    <DirectCall {...dial} />
+    <DirectCall {...dial} nameInput={nameInput} />
     <Button sx={{ mt: 1 }} onClick={() => share(user, notice)}>Отправить приглашение</Button>
+    <Box sx={{ mt: '32px' }}>
+      <Link href="#reserve-id" underline="always" aria-haspopup="dialog" onClick={event => {
+        event.preventDefault();
+        setInitialName(nameInput.current?.value ?? '');
+      }}>Закрепить Connect ID</Link>
+    </Box>
+    {initialName !== null && <ReserveIdDialog formattedId={formattedId} initialName={initialName}
+      onClose={() => setInitialName(null)} />}
   </Box>;
 }
 

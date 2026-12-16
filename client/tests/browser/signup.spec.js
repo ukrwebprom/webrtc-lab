@@ -23,6 +23,28 @@ for (const width of [320, 390, 1440]) {
     const name = page.getByLabel('Ваше имя');
     await name.fill('Alex');
     await expect(page.locator('label.Mui-focused')).toHaveCSS('color', 'rgb(17, 103, 107)');
+    const reserve = page.getByRole('link', { name: 'Закрепить Connect ID' });
+    const id = await page.getByLabel('Скопировать Connect ID').textContent();
+    await reserve.focus();
+    await page.keyboard.press('Enter');
+    const setup = page.getByRole('dialog', { name: 'Закрепить Connect ID' });
+    await expect(setup.getByText(id.trim(), { exact: true })).toBeVisible();
+    await expect(setup.getByLabel('Имя или псевдоним')).toHaveValue('Alex');
+    const password = setup.getByLabel('Пароль', { exact: true });
+    await password.fill('example');
+    await setup.getByLabel('Показать пароль').click();
+    await expect(password).toHaveAttribute('type', 'text');
+    await setup.getByLabel('Скрыть пароль').click();
+    await expect(password).toHaveAttribute('type', 'password');
+    await setup.getByLabel('Повторите пароль').fill('example');
+    await expect(setup.getByText('Закрепить ID')).toBeDisabled();
+    expect(await setup.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await setup.getByText('Отмена').click();
+    await reserve.click();
+    await expect(password).toHaveValue('');
+    await expect(setup.getByLabel('Повторите пароль')).toHaveValue('');
+    await page.keyboard.press('Escape');
+    await expect(setup).toHaveCount(0);
     for (const key of ['Escape', 'Закрыть']) {
       await signup.click();
       const dialog = page.getByRole('dialog');
