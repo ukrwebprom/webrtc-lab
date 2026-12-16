@@ -12,7 +12,7 @@ test('statistics require the verified owner and refresh on desktop and mobile', 
   expect((await page.request.get(api + '?period=unknown')).status()).toBe(400);
   await page.clock.install();
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Статистика' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Статистика' })).toBeVisible();
   await expect(page.getByText('Постоянные аккаунты').locator('..').locator('strong')).toHaveText('5');
   await expect(page.getByText('Нет данных')).toHaveCount(5);
   await page.screenshot({ path: info.outputPath('admin.png'), fullPage: true });

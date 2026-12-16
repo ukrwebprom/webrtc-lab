@@ -10,6 +10,8 @@ import CreateNewFolderOutlinedIcon from '@mui/icons-material/CreateNewFolderOutl
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
 import PhoneMissedOutlinedIcon from '@mui/icons-material/PhoneMissedOutlined';
 import SettingsIcon from '@mui/icons-material/SettingsOutlined';
+import FeedbackIcon from '@mui/icons-material/FeedbackOutlined';
+import { FeedbackDialog } from './FeedbackDialog.jsx';
 import { Onboarding } from './Onboarding.jsx';
 import { DirectCall, invitation, share } from './DirectCall.jsx';
 import { useEffect, useRef, useState } from 'react';
@@ -89,6 +91,7 @@ export default function App() {
   const [accountActions, setAccountActions] = useState({});
   const [switching, setSwitching] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [pushNotice, setPushNotice] = useState('');
   const [clientId, setClientId] = useState('');
   const [signup, setSignup] = useState(false);
@@ -359,10 +362,12 @@ export default function App() {
                 <Badge badgeContent={missed.calls.length} color="error" sx={{ ml: 'auto', mr: 1 }} />
               </MenuItem>}
               {commands && !guest && <MenuItem disabled={switching} onClick={run(() => setSettings(true))}><SettingsIcon />Настройки</MenuItem>}
+              {commands && <MenuItem onClick={run(() => setFeedbackOpen(true))}><FeedbackIcon />Обратная связь</MenuItem>}
             </Menu>
           </Box>
         </Toolbar>
       </AppBar>
+      {feedbackOpen && <FeedbackDialog onClose={() => setFeedbackOpen(false)} notice={setPushNotice} />}
       {reserved && <ReservedDialog id={user.connectId} onContinue={() => setReserved(false)} />}
       {!guest && !reserved && <Onboarding key={'setup-' + user.id} user={user} busy={call.busy} settings={settings} onClose={() => setSettings(false)} />}
       {guest && <Dialog open={signup} onClose={() => setSignup(false)} maxWidth="xs" aria-labelledby="signup-title">

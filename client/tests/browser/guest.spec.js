@@ -29,7 +29,7 @@ test('guest keeps identity and name but cannot manage contacts', async ({ page }
   await page.goto('/');
   await expect(page.locator('header[data-connected="true"]')).toBeVisible();
   await page.getByLabel('Главное меню').click();
-  await expect(page.getByRole('menuitem')).toHaveCount(3);
+  await expect(page.getByRole('menuitem')).toHaveCount(4);
   await page.getByText('Позвонить по ID').click();
   await expect(page.getByLabel('Connect ID собеседника')).toBeFocused();
   const session = async () => (await (await page.request.get('/api/auth/session')).json()).user;

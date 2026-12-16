@@ -50,7 +50,20 @@ test('password account, desktop and cookie survive a production server restart',
         assert.equal(totals.reserved, restart ? 1 : 0);
         assert.equal(live.google, 1);
         assert.equal(live.password, restart ? 1 : 0);
+        const inbox = 'admin/feedback';
+        const edit = (method, cookie, origin = base) => fetch(base + '/api/' + inbox + '/1', {
+          method, headers: { origin, cookie, 'Content-Type': 'application/json' },
+          body: method === 'PATCH' ? JSON.stringify({ status: 'processed' }) : undefined,
+        });
+        const feedback = { category: 'experience', message: 'First review' };
         if (!restart) {
+          assert.equal((await request('feedback', '', feedback)).status, 201);
+          assert.equal((await request(inbox)).status, 401);
+          for (const cookie of [token(guest), ownerCookies.unverified]) {
+            assert.equal((await request(inbox, cookie)).status, 403);
+            for (const method of ['PATCH', 'DELETE']) assert.equal((await edit(method, cookie)).status, 403);
+          }
+          assert.equal((await edit('DELETE', ownerCookies.verified, 'https://example.test')).status, 403);
           const malformed = await fetch(base + '/api/auth/reserve', { method: 'POST',
             headers: { origin: base, cookie: token(guest), 'Content-Type': 'application/json' },
             body: '{"password":' + password });
@@ -62,12 +75,21 @@ test('password account, desktop and cookie survive a production server restart',
           assert.match(reserved.headers.get('set-cookie'), /HttpOnly; Secure; SameSite=Lax/i);
           account = token(reserved);
           assert.equal((await request('admin/statistics', account)).status, 403);
+          assert.equal((await request(inbox, account)).status, 403);
+          assert.equal((await edit('PATCH', account)).status, 403);
           assert.equal((await (await request('auth/session', token(guest))).json()).user, null);
           const peer = await request('auth/session', '', {});
           contactId = (await peer.json()).user.connectId;
           assert.ok((await request('contacts', account, { connectId: contactId })).ok);
           assert.ok((await request('contacts/folders', account, { name: 'Friends' })).ok);
         } else {
+          const list = await (await request(inbox, ownerCookies.verified)).json();
+          assert.equal(list.newFeedback, 1);
+          assert.equal(list.items[0].message, feedback.message);
+          assert.equal(list.items[0].technical, null);
+          assert.equal((await edit('PATCH', ownerCookies.verified)).status, 200);
+          assert.equal((await edit('DELETE', ownerCookies.verified)).status, 200);
+          assert.equal((await (await request(inbox, ownerCookies.verified)).json()).items.length, 0);
           assert.equal((await (await request('auth/session', account)).json()).user.connectId, connectId);
           const login = await request('auth/login', token(guest), { connectId, password });
           assert.equal(login.status, 200);

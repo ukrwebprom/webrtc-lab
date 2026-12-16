@@ -13,12 +13,21 @@ const reasons = {
 export const idleCall = { status: 'Disconnected', peer: null, busy: false, incoming: false, muted: false, startedAt: null, message: '', playbackBlocked: false };
 export const isIncomingCall = (state) => Boolean(state.peer && state.busy && state.incoming && state.status === 'Calling');
 
+let latestAudio;
+export function audioDiagnostics() {
+  return latestAudio ? { ...latestAudio } : undefined;
+}
+
 async function reportAudio(call, connected, socket) {
   if (call.reported || !call.setupAt) return;
   call.reported = true;
   const pc = call.pc;
   const result = { callId: call.id, connected, elapsedMs: Date.now() - call.setupAt,
     iceState: pc?.iceConnectionState ?? 'not-started' };
+  // Keep only the last anonymous summary in this tab, never the call ID or raw ICE stats.
+  const summary = { connected, elapsedMs: Math.max(0, result.elapsedMs), iceState: result.iceState,
+    localType: 'unknown', remoteType: 'unknown' };
+  latestAudio = summary;
   if (connected) {
     if (socket.connected) socket.emit('call:audio-connected', { callId: call.id });
     try {
@@ -29,6 +38,9 @@ async function reportAudio(call, connected, socket) {
         entries.find(item => item.type === 'candidate-pair' && item.nominated && item.state === 'succeeded');
       result.localType = stats.get(pair?.localCandidateId)?.candidateType ?? 'unknown';
       result.remoteType = stats.get(pair?.remoteCandidateId)?.candidateType ?? 'unknown';
+      const types = ['host', 'srflx', 'prflx', 'relay'];
+      if (types.includes(result.localType)) summary.localType = result.localType;
+      if (types.includes(result.remoteType)) summary.remoteType = result.remoteType;
     } catch { /* Some browsers do not expose the selected pair. */ }
   }
   console.info('webrtc.audio', result);

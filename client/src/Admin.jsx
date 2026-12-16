@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Alert, Box, LinearProgress, Link, Paper, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, LinearProgress, Link, Paper, Tab, Tabs, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { FeedbackInbox } from './FeedbackInbox.jsx';
 import { apiFetch } from './network.js';
 import './admin.css';
 
@@ -115,14 +116,18 @@ function Dashboard({ data }) {
 
 export default function Admin() {
   const [period, setPeriod] = useState('week');
+  const [section, setSection] = useState('statistics');
+  const [filters, setFilters] = useState({ page: 1 });
+  const [revision, refreshList] = useState(0);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const path = section === 'statistics' ? 'statistics?period=' + period : 'feedback?' + new URLSearchParams(filters);
   useEffect(() => {
     const controller = new AbortController();
     let timer;
     async function refresh() {
       try {
-        const response = await apiFetch('/api/admin/statistics?period=' + period,
+        const response = await apiFetch('/api/admin/' + path,
           { signal: controller.signal, cache: 'no-store' });
         if (response.status === 401 || response.status === 403) {
           setData(null);
@@ -137,7 +142,7 @@ export default function Admin() {
       } catch {
         if (controller.signal.aborted) return;
         setData(null);
-        setError('Не удалось обновить статистику.');
+        setError('Не удалось обновить данные.');
       }
       timer = setTimeout(refresh, 30000);
     }
@@ -151,7 +156,7 @@ export default function Admin() {
       clearTimeout(timer);
       window.removeEventListener('storage', changed);
     };
-  }, [period]);
+  }, [path, revision]);
   return <Box className="connect-admin">
     <header><img src="/connect.svg" alt="Connect" />
       {data && <span>Обновлено в {new Date(data.now).toLocaleTimeString('ru-RU')}</span>}
@@ -159,14 +164,28 @@ export default function Admin() {
     {error ? <Alert severity="warning">{error} <Link href="/">Открыть Connect</Link></Alert> :
       !data ? <LinearProgress /> : <>
         <div className="admin-controls">
-          <Typography component="h1" variant="h5" fontWeight={600}>Статистика</Typography>
-          <ToggleButtonGroup size="small" exclusive value={period} aria-label="Период"
+          <Tabs value={section} aria-label="Разделы" onChange={(_, next) => { setData(null); setSection(next); }}
+            sx={{ '& .MuiTab-root': { textTransform: 'none', px: 1, minWidth: 0, fontSize: 15 },
+              '& .MuiTab-root.Mui-selected': { color: 'primary.dark' } }}>
+            <Tab value="statistics" label="Статистика" />
+            <Tab value="feedback" label={<Box component="span">Обратная связь
+              <Box component="span" sx={{ ml: 0.75, px: 0.75, py: 0.25, borderRadius: 3, fontSize: 13,
+                color: 'primary.dark', bgcolor: '#D8F1F0' }}>{data.newFeedback}</Box>
+            </Box>} />
+          </Tabs>
+          {section === 'statistics' && <ToggleButtonGroup size="small" exclusive value={period} aria-label="Период"
             onChange={(_, next) => { if (next) { setData(null); setPeriod(next); } }}>
             {Object.entries(periods).map(([value, label]) =>
               <ToggleButton key={value} value={value}>{label}</ToggleButton>)}
-          </ToggleButtonGroup>
+          </ToggleButtonGroup>}
         </div>
-        <Dashboard key={period} data={data} />
+        {section === 'statistics' ? <Dashboard key={period} data={data} /> :
+          <FeedbackInbox data={data} filters={filters}
+            onFilters={next => { setData(null); setFilters(next); }}
+            onChange={newFeedback => {
+              setData(old => old && { ...old, newFeedback });
+              refreshList(value => value + 1);
+            }} />}
       </>}
   </Box>;
 }

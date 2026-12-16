@@ -10,6 +10,7 @@ import { createPresence } from './presence.js';
 import { createMissedCalls } from './missed-calls.js';
 import { createPush } from './push.js';
 import { adminEmail, createStatistics } from './statistics.js';
+import { createFeedback } from './feedback.js';
 
 // Load the repository's local settings regardless of the launch directory.
 // Existing environment variables take precedence; production uses systemd's EnvironmentFile.
@@ -40,14 +41,14 @@ const presence = createPresence(users, () => contacts.broadcast());
 const contacts = createContacts({ auth, io, users, presence });
 app.use(express.json({ limit: '24kb' }));
 // Parser errors may include fragments of the request body. Never log those for credentials.
-app.use(['/api/auth/reserve', '/api/auth/login'], (error, req, res, next) => {
+app.use(['/api/auth/reserve', '/api/auth/login', '/api/feedback', '/api/admin'], (error, req, res, next) => {
   if (error.type === 'entity.parse.failed' || error.type === 'entity.too.large') {
     return res.status(error.status).json({ error: 'Некорректный запрос.' });
   }
   next(error);
 });
 // Reject cross-origin state-changing requests; same-origin fetch supplies this header.
-app.use(['/api/auth', '/api/contacts', '/api/missed-calls', '/api/push'], (req, res, next) => {
+app.use(['/api/auth', '/api/contacts', '/api/missed-calls', '/api/push', '/api/feedback', '/api/admin'], (req, res, next) => {
   if (req.method !== 'GET' && req.get('origin') !== `${req.get('x-forwarded-proto') || req.protocol}://${req.get('host')}`) return res.sendStatus(403);
   next();
 });
@@ -106,6 +107,8 @@ app.post('/api/auth/name', (req, res) => {
 app.use('/api/contacts', contacts.router);
 app.use('/api/missed-calls', missed.router);
 app.use('/api/push', push.router);
+const feedback = createFeedback(auth.db, sourceIp);
+app.post('/api/feedback', feedback.submit);
 const owner = auth.db.prepare(`SELECT 1 FROM users WHERE id=? AND lower(email)=?
   AND google_id IS NOT NULL AND google_id NOT GLOB 'guest:*' AND google_id NOT GLOB 'local:*'`);
 app.use(['/admin', '/api/admin'], (req, res, next) => {
@@ -120,11 +123,12 @@ app.use(['/admin', '/api/admin'], (req, res, next) => {
   res.json({ error: 'Нет доступа' });
 });
 app.get('/admin', (req, res) => res.sendFile('index.html', { root: clientDist }));
+app.use('/api/admin/feedback', feedback.admin);
 app.get('/api/admin/statistics', (req, res) => {
   const period = req.query.period ?? 'today';
   const data = typeof period === 'string' && statistics.snapshot(period);
   if (!data) return res.sendStatus(400);
-  res.json(data);
+  res.json({ ...data, newFeedback: feedback.unread() });
 });
 app.get('/api/auth/config', (req, res) => res.json({ clientId: process.env.GOOGLE_CLIENT_ID || '' }));
 app.get('/api/auth/session', (req, res) => res.set('Cache-Control', 'no-store').json(auth.sessionView(auth.session(req))));
