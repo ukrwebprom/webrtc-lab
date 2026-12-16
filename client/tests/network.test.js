@@ -1,17 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clientEndpoints, proxyTargets } from '../config/endpoints.js';
+import { proxyTargets } from '../config/endpoints.js';
+import { publicOrigin } from '../../server/src/public-url.js';
 import { sameOriginRequest } from '../config/proxy.js';
 
-test('environment URLs support cloud, local fallbacks and production builds', () => {
+test('development proxy supports cloud and local upstreams', () => {
   assert.deepEqual(proxyTargets({}), { api: 'http://localhost:3002', socket: 'http://localhost:3002' });
   assert.deepEqual(proxyTargets({ VITE_API_URL: ' https://connect.example/ ' }), { api: 'https://connect.example', socket: 'https://connect.example' });
   assert.deepEqual(proxyTargets({ VITE_API_URL: 'https://api.example', VITE_SOCKET_URL: 'https://socket.example', API_PROXY_TARGET: 'http://localhost:3103' }), { api: 'https://api.example', socket: 'https://socket.example' });
-  assert.deepEqual(clientEndpoints({ DEV: true, VITE_API_URL: 'https://connect.example', VITE_SOCKET_URL: 'https://connect.example' }), { api: '', socket: undefined });
-  assert.deepEqual(clientEndpoints({}), { api: '', socket: undefined });
-  assert.deepEqual(clientEndpoints({ VITE_API_URL: 'https://connect.example/' }), { api: 'https://connect.example', socket: 'https://connect.example' });
   for (const url of ['https://example.com/api', 'https://user:password@example.com', 'javascript:alert(1)', '[https://example.com](https://example.com)']) {
     assert.throws(() => proxyTargets({ VITE_API_URL: url }));
+  }
+});
+
+test('invitation origin accepts independent deployments and rejects unsafe configuration', () => {
+  assert.equal(publicOrigin(' https://independent.example:8443/ ', true), 'https://independent.example:8443');
+  assert.equal(publicOrigin('http://localhost:5174', false), 'http://localhost:5174');
+  assert.equal(publicOrigin(undefined, false), null);
+  for (const url of [undefined, '', 'http://example.org', 'javascript:alert(1)', '//example.org',
+    'https://example.org/path', 'https://user@example.org', 'https://example.org?q', 'https://example.org#fragment']) {
+    assert.throws(() => publicOrigin(url, true), /PUBLIC_BASE_URL/);
   }
 });
 

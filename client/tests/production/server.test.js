@@ -4,7 +4,9 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { io } from 'socket.io-client';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { parseEnv } from 'node:util';
+import { get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAuth } from '../../../server/src/auth.js';
@@ -31,11 +33,21 @@ test('password account, desktop and cookie survive a production server restart',
     }
     seed.db.close();
     for (const restart of [false, true]) {
-      const server = spawn(process.execPath, [fileURLToPath(new URL('../../../server/src/index.js', import.meta.url))], {
-        env: { ...process.env, NODE_ENV: 'production', PORT: '3105', HOST: '127.0.0.1', SQLITE_PATH: join(dir, 'db.sqlite') },
-      });
+      const env = { ...process.env, NODE_ENV: 'production', PORT: '3105', HOST: '127.0.0.1', SQLITE_PATH: join(dir, 'db.sqlite') };
+      delete env.PUBLIC_BASE_URL;
+      if (restart) env.PUBLIC_BASE_URL = 'https://independent.example:8443/';
+      const server = spawn(process.execPath, [fileURLToPath(new URL('../../../server/src/index.js', import.meta.url))], { env });
       try {
         await Promise.race([once(server.stdout, 'data'), once(server, 'exit').then(() => { throw Error('Startup failed'); })]);
+        const defaults = parseEnv(readFileSync(new URL('../../../deploy/production.env', import.meta.url), 'utf8'));
+        const config = await new Promise((resolve, reject) => {
+          get(base + '/api/auth/config', { headers: { Host: 'untrusted.example', 'X-Forwarded-Host': 'other.example' } }, async response => {
+            let body = '';
+            for await (const chunk of response) body += chunk;
+            resolve(body);
+          }).on('error', reject);
+        });
+        assert.equal(JSON.parse(config).publicBaseUrl, restart ? 'https://independent.example:8443' : defaults.PUBLIC_BASE_URL);
         const guest = await request('auth/session', '', {});
         const dashboard = cookie => fetch(base + '/admin', { headers: { cookie } });
         assert.equal((await dashboard('')).status, 401);

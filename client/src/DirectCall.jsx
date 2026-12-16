@@ -7,8 +7,10 @@ const number = location.pathname.split('/').slice(2).join('/').replace(/\/$/, ''
 const invalid = 'Connect ID not found or the invitation has expired.';
 const validId = id => /^[1-9]\d{7}$/.test(id);
 
-export async function share(user, notice) {
-  const url = 'https://connect.pochtenique.com/call/' + user.connectId;
+export async function share(user, publicBaseUrl, notice) {
+  const base = publicBaseUrl || (import.meta.env.DEV && (import.meta.env.VITE_API_URL || location.origin));
+  if (!base) return notice('The public invitation URL is not configured.');
+  const url = new URL('/call/' + user.connectId, base).href;
   const text = 'Call me on Connect. No sign-up or installation required.';
   try {
     if (navigator.share) return await navigator.share({ text, url });

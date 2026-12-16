@@ -16,7 +16,7 @@ import { Onboarding } from './Onboarding.jsx';
 import { DirectCall, invitation, share } from './DirectCall.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { apiFetch, socketUrl } from './network.js';
+import { apiFetch } from './network.js';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Toolbar from '@mui/material/Toolbar';
@@ -50,7 +50,7 @@ async function openSession() {
   return data;
 }
 
-function GuestPanel({ user, notice, dial, authenticate }) {
+function GuestPanel({ user, notice, dial, authenticate, onShare }) {
   const nameInput = useRef(null);
   const [initialName, setInitialName] = useState(null);
   const formattedId = user.connectId.slice(0, 4) + ' ' + user.connectId.slice(4);
@@ -64,7 +64,7 @@ function GuestPanel({ user, notice, dial, authenticate }) {
       <SvgIcon sx={{ ml: 1 }}><path d="M16 1H4v14h2V3h10V1zm4 4H8v18h12V5zm-2 2v14h-8V7z" /></SvgIcon>
     </Button>
     <DirectCall {...dial} nameInput={nameInput} />
-    <Button sx={{ mt: 1 }} onClick={() => share(user, notice)}>Send an invitation</Button>
+    <Button sx={{ mt: 1 }} onClick={onShare}>Send an invitation</Button>
     <Box sx={{ mt: '32px' }}>
       <Link href="#reserve-id" underline="always" aria-haspopup="dialog" onClick={event => {
         event.preventDefault();
@@ -93,7 +93,8 @@ export default function App() {
   const [settings, setSettings] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [pushNotice, setPushNotice] = useState('');
-  const [clientId, setClientId] = useState('');
+  const [{ clientId, publicBaseUrl }, setConfig] = useState({});
+  const sendInvitation = () => share(user, publicBaseUrl, setPushNotice);
   const [signup, setSignup] = useState(false);
   const authenticating = useRef(false);
   const [reserved, setReserved] = useState(false);
@@ -154,7 +155,7 @@ export default function App() {
   useEffect(() => {
     opening.current ??= navigator.locks ? navigator.locks.request('connect-session', openSession) : openSession();
     Promise.all([opening.current, apiFetch('/api/auth/config').then(r => r.json())])
-      .then(([session, config]) => { setUser(session.user); setAccountActions(session); setClientId(config.clientId); })
+      .then(([session, config]) => { setUser(session.user); setAccountActions(session); setConfig(config); })
       .catch(err => { setUser(null); setError(err.message || 'Could not reach the server.'); });
   }, []);
 
@@ -201,7 +202,7 @@ export default function App() {
 
   useEffect(() => {
     if (!user) return;
-    const socket = io(socketUrl, { autoConnect: false, withCredentials: true, auth: cb => cb({ visible: !document.hidden }) });
+    const socket = io({ autoConnect: false, withCredentials: true, auth: cb => cb({ visible: !document.hidden }) });
     socketRef.current = socket;
     const voice = new VoiceCall(socket, audioRef.current, (next) => {
       setCall(next);
@@ -355,7 +356,7 @@ export default function App() {
               })}><CallOutlinedIcon />Call by ID</MenuItem>}
               {commands && !guest && <MenuItem disabled={!online} onClick={run(() => setAddContactOpen(true))}><PersonAddAltIcon />Add contact</MenuItem>}
               {commands && !guest && <MenuItem disabled={!online || revision === null} onClick={run(() => setCreateFolderOpen(true))}><CreateNewFolderOutlinedIcon />Create folder</MenuItem>}
-              {commands && <MenuItem onClick={run(() => share(user, setPushNotice))}><ShareOutlinedIcon />Send an invitation</MenuItem>}
+              {commands && <MenuItem onClick={run(sendInvitation)}><ShareOutlinedIcon />Send an invitation</MenuItem>}
               {commands && <Divider />}
               {commands && <MenuItem onClick={run(() => setMissedOpen(true))}>
                 <PhoneMissedOutlinedIcon />Missed calls
@@ -402,7 +403,7 @@ export default function App() {
         </Dialog>
         {invitation ? <Box sx={{ mx: 'auto', width: 'min(340px, 90%)', pt: '8vh' }}>
           <DirectCall {...dial} />
-        </Box> : guest ? <GuestPanel dial={dial} user={user} notice={setPushNotice} authenticate={authenticate} /> : <ContactDesktop contacts={contacts} folders={folders} missedCalls={missed.calls} revision={revision} onSnapshot={onSnapshot} online={online} callBusy={call.busy}
+        </Box> : guest ? <GuestPanel dial={dial} user={user} notice={setPushNotice} authenticate={authenticate} onShare={sendInvitation} /> : <ContactDesktop contacts={contacts} folders={folders} missedCalls={missed.calls} revision={revision} onSnapshot={onSnapshot} online={online} callBusy={call.busy}
           onCall={(peer) => voiceRef.current?.start(peer)} onError={setError}
           onAddContact={() => setAddContactOpen(true)} onCreateFolder={() => setCreateFolderOpen(true)} />}
         {call.peer && call.busy && !isIncomingCall(call) && (

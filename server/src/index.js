@@ -11,11 +11,13 @@ import { createMissedCalls } from './missed-calls.js';
 import { createPush } from './push.js';
 import { adminEmail, createStatistics } from './statistics.js';
 import { createFeedback } from './feedback.js';
+import { publicOrigin } from './public-url.js';
 
-// Load the repository's local settings regardless of the launch directory.
-// Existing environment variables take precedence; production uses systemd's EnvironmentFile.
-const localEnv = fileURLToPath(new URL('../../.env', import.meta.url));
-if (process.env.NODE_ENV !== 'production' && existsSync(localEnv)) process.loadEnvFile(localEnv);
+// Environment variables (including systemd's EnvironmentFile) take precedence.
+const production = process.env.NODE_ENV === 'production';
+const defaults = fileURLToPath(new URL(production ? '../../deploy/production.env' : '../../.env', import.meta.url));
+if (existsSync(defaults)) process.loadEnvFile(defaults);
+const publicBaseUrl = publicOrigin(process.env.PUBLIC_BASE_URL, production);
 
 const app = express();
 const server = createServer(app);
@@ -130,7 +132,9 @@ app.get('/api/admin/statistics', (req, res) => {
   if (!data) return res.sendStatus(400);
   res.json({ ...data, newFeedback: feedback.unread() });
 });
-app.get('/api/auth/config', (req, res) => res.json({ clientId: process.env.GOOGLE_CLIENT_ID || '' }));
+app.get('/api/auth/config', (req, res) => res.set('Cache-Control', 'no-store').json({
+  clientId: process.env.GOOGLE_CLIENT_ID || '', publicBaseUrl,
+}));
 app.get('/api/auth/session', (req, res) => res.set('Cache-Control', 'no-store').json(auth.sessionView(auth.session(req))));
 for (const [path, returning] of [['switch-test-user', false], ['return-to-account', true]]) {
   app.post(`/api/auth/${path}`, (req, res) => {

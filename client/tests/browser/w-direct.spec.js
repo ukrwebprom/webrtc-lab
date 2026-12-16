@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 
 async function open(browser, id, path = '/') {
   const context = await browser.newContext({ permissions: ['microphone'], viewport: { width: 360, height: 740 } });
@@ -40,8 +42,9 @@ test('fresh invitation, share, invalid number, self and explicit dial', async ({
   await host.evaluate(() => { navigator.share = async data => { window.shared = data; }; });
   await host.getByText('Send an invitation').click();
   expect(await host.evaluate(() => window.shared.text)).toBe('Call me on Connect. No sign-up or installation required.');
-  expect(await host.evaluate(() => window.shared.url)).toBe('https://connect.pochtenique.com/call/' + number);
-  const visitor = await open(browser, 0, '/call/' + number);
+  const link = await host.evaluate(() => window.shared.url);
+  expect(link).toBe(new URL('/call/' + number, host.url()).href);
+  const visitor = await open(browser, 0, link);
   try {
     await expect(visitor.getByText('Connect ID · ' + number)).toBeVisible();
     await expect(visitor.getByText('Call', { exact: true })).toBeDisabled();
@@ -68,6 +71,27 @@ test('fresh invitation, share, invalid number, self and explicit dial', async ({
     });
     await visitor.getByText('Send an invitation').click();
     await expect(visitor.getByText('Call link copied')).toBeVisible();
-    expect(await visitor.evaluate(() => window.copied)).toBe('https://connect.pochtenique.com/call/' + (await profile(visitor)).connectId);
+    expect(await visitor.evaluate(() => window.copied)).toBe(new URL('/call/' + (await profile(visitor)).connectId, visitor.url()).href);
   } finally { await visitor.context().close(); await host.context().close(); }
+});
+
+test('menu and guest form share the configured public origin independently of the current domain', async ({ page }) => {
+  const defaults = parseEnv(readFileSync(new URL('../../../deploy/production.env', import.meta.url), 'utf8'));
+  for (const publicBaseUrl of [defaults.PUBLIC_BASE_URL, 'https://independent.example:8443']) {
+    await page.unroute('**/api/auth/config');
+    await page.route('**/api/auth/config', route => route.fulfill({ json: { publicBaseUrl } }));
+    await page.goto('/');
+    await expect(page.locator('header[data-connected="true"]')).toBeVisible();
+    const expected = publicBaseUrl + '/call/' + (await profile(page)).connectId;
+    await page.evaluate(() => { navigator.share = async ({ url }) => { window.link = url; }; });
+    await page.getByRole('button', { name: 'Send an invitation' }).click();
+    expect(await page.evaluate(() => window.link)).toBe(expected);
+    await page.evaluate(() => {
+      navigator.share = undefined;
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.clip = text; } } });
+    });
+    await page.getByLabel('Main menu').click();
+    await page.getByRole('menuitem', { name: 'Send an invitation' }).click();
+    expect(await page.evaluate(() => window.clip)).toBe(expected);
+  }
 });
