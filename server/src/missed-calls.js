@@ -45,7 +45,7 @@ export function createMissedCalls({ auth, io }) {
   const router = Router();
   router.use((req, res, next) => {
     const current = auth.session(req);
-    if (!current) return res.status(401).json({ error: 'Необходимо войти в аккаунт.' });
+    if (!current) return res.status(401).json({ error: 'Please sign in to continue.' });
     req.user = current.user;
     res.set('Cache-Control', 'no-store');
     next();
@@ -53,7 +53,7 @@ export function createMissedCalls({ auth, io }) {
   router.get('/', (req, res) => res.json(snapshot(req.user.id)));
   router.post('/read', (req, res) => {
     const ids = req.body?.ids;
-    if (!Array.isArray(ids) || ids.length > 500 || ids.some((id) => !Number.isSafeInteger(id) || id <= 0)) return res.status(400).json({ error: 'Некорректный список уведомлений.' });
+    if (!Array.isArray(ids) || ids.length > 500 || ids.some((id) => !Number.isSafeInteger(id) || id <= 0)) return res.status(400).json({ error: 'Invalid notification list.' });
     res.json(read(req.user.id, ids));
   });
   return { router, snapshot, record, read,

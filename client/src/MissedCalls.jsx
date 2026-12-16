@@ -14,7 +14,7 @@ export function MissedCalls({ onClose, onUpdate, onCall, online, callBusy }) {
     async function load() {
       try {
         const response = await apiFetch('/api/missed-calls');
-        if (!response.ok) throw new Error('Не удалось загрузить пропущенные вызовы.');
+        if (!response.ok) throw new Error('Could not load missed calls.');
         const snapshot = await response.json();
         if (!active) return;
         setCalls(snapshot.calls);
@@ -24,7 +24,7 @@ export function MissedCalls({ onClose, onUpdate, onCall, online, callBusy }) {
           if (!active) return;
           const read = await apiFetch('/api/missed-calls/read', { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ ids: snapshot.calls.slice(index, index + 500).map((call) => call.id) }) });
-          if (!read.ok) throw new Error('Не удалось отметить вызовы просмотренными. Откройте панель повторно.');
+          if (!read.ok) throw new Error('Could not mark calls as read. Reopen the panel to try again.');
           const remaining = await read.json();
           if (active) onUpdate(remaining);
         }
@@ -40,14 +40,14 @@ export function MissedCalls({ onClose, onUpdate, onCall, online, callBusy }) {
       <IconButton aria-label="Close missed calls" onClick={onClose}>×</IconButton>
     </Box>
     {error && <Box role="alert" sx={{ color: 'error.main', mb: 2 }}>{error}</Box>}
-    {calls === null ? <Box>Загрузка…</Box> : calls.length === 0 ? <Box sx={{ color: 'text.secondary' }}>Нет пропущенных вызовов</Box> :
+    {calls === null ? <Box>Loading…</Box> : calls.length === 0 ? <Box sx={{ color: 'text.secondary' }}>No missed calls</Box> :
       <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0 }}>
         {calls.map((call) => <Box component="li" key={call.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1.5 }}>
           <Photo contact={call} />
           <Box sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
             <Box sx={{ fontWeight: 600 }}>{call.name}</Box>
             <Box component="time" dateTime={new Date(call.createdAt).toISOString()} sx={{ color: 'text.secondary', fontSize: 13 }}>
-              {new Date(call.createdAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}
+              {new Date(call.createdAt).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' })}
             </Box>
           </Box>
           <Button aria-label={`Call back ${call.name}`} disabled={!online || callBusy}

@@ -46,23 +46,23 @@ test('worker registers without prompting; explicit enable, denial, push receptio
   });
   await cdp.send('ServiceWorker.enable');
   async function settings() {
-    await page.getByRole('button', { name: 'Главное меню' }).click();
-    await page.getByRole('menuitem', { name: 'Настройки' }).click();
+    await page.getByRole('button', { name: 'Main menu' }).click();
+    await page.getByRole('menuitem', { name: 'Settings' }).click();
   }
   try {
     await page.goto('/');
     await expect(page.locator('header[data-connected="true"]')).toBeVisible();
     await page.evaluate(() => navigator.serviceWorker.ready);
     expect(await page.evaluate(() => window.permissionRequests)).toBe(0);
-    await page.getByText('Разрешить уведомления').click();
-    await expect(page.getByText(/Уведомления запрещены/)).toBeVisible();
+    await page.getByText('Allow notifications').click();
+    await expect(page.getByText(/Notifications are blocked/)).toBeVisible();
     expect(posted).toHaveLength(0);
-    await page.getByText('Продолжить').click();
+    await page.getByText('Continue').click();
     await page.evaluate(() => { window.permissionValue = 'default'; window.permissionDecision = 'granted'; });
     await settings();
-    const toggle = page.getByLabel('Уведомления', { exact: true });
+    const toggle = page.getByLabel('Notifications', { exact: true });
     await toggle.click();
-    await expect(page.getByText('Уведомления включены')).toBeVisible();
+    await expect(page.getByText('Notifications enabled')).toBeVisible();
     expect(posted).toHaveLength(1);
     expect(await page.evaluate(() => window.permissionRequests)).toBe(2);
     await toggle.click();
@@ -71,7 +71,7 @@ test('worker registers without prompting; explicit enable, denial, push receptio
     expect(posted[1].endpoint).toBe(posted[0].endpoint);
     await toggle.click();
     await expect(toggle).toBeChecked();
-    await page.getByText('Закрыть', { exact: true }).click();
+    await page.getByText('Close', { exact: true }).click();
     await expect.poll(() => registrationId).toBeTruthy();
     // Deliver a real PushEvent to Chrome's worker, without contacting FCM/APNs.
     await cdp.send('ServiceWorker.deliverPushMessage', { origin: 'http://localhost:5174', registrationId, data: JSON.stringify({ deliveryId: 'browser-test', type: 'incoming', callId: 'browser-call', expiresAt: Date.now() + 60000 }) });
@@ -82,9 +82,9 @@ test('worker registers without prompting; explicit enable, denial, push receptio
     await expect(page.locator('header[data-connected="true"]')).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('test:unsubscribed'))).toBe('2');
     await page.evaluate(() => { window.permissionValue = 'granted'; });
-    await page.getByText('Разрешить уведомления').click();
-    await expect(page.getByText('Уведомления включены')).toBeVisible();
-    await page.getByText('Продолжить').click();
+    await page.getByText('Allow notifications').click();
+    await expect(page.getByText('Notifications enabled')).toBeVisible();
+    await page.getByText('Continue').click();
     await page.getByRole('button', { name: 'Account menu' }).click();
     await page.getByRole('menuitem', { name: 'Sign out' }).click();
     await expect(page.getByRole('button', { name: 'Sign Up' })).toBeVisible();

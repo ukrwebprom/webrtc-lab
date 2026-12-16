@@ -4,13 +4,14 @@ import { FeedbackInbox } from './FeedbackInbox.jsx';
 import { apiFetch } from './network.js';
 import './admin.css';
 
-const periods = { today: 'Сегодня', yesterday: 'Вчера', week: '7 дней', month: '30 дней', all: 'Всё время' };
-const outcomes = { connected: 'Успешные', missed: 'Пропущенные', declined: 'Отклонённые',
-  cancelled: 'Отменённые', failed: 'Ошибки соединения' };
-const number = n => n.toLocaleString('ru-RU', { maximumFractionDigits: 1 });
+const periods = { today: 'Today', yesterday: 'Yesterday', week: '7 days', month: '30 days', all: 'All time' };
+const outcomes = { connected: 'Connected', missed: 'Missed', declined: 'Declined',
+  cancelled: 'Canceled', failed: 'Connection errors' };
+const number = n => n.toLocaleString('en-US', { maximumFractionDigits: 1 });
 const ratio = (n, total) => total ? n * 100 / total : 0;
-const percent = n => number(n) + ' %';
-const date = iso => iso.split('-').reverse().join('.');
+const percent = n => number(n) + '%';
+const dayFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
+const date = iso => dayFormat.format(Date.parse(iso));
 function duration(ms) {
   const seconds = Math.round(ms / 1000);
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
@@ -36,11 +37,11 @@ function Daily({ days, title, metric }) {
   const format = rate ? percent : number;
   const max = rate ? 100 : Math.max(1, ...values);
   const selected = hover == null ? days.length - 1 : Math.min(hover, days.length - 1);
-  const readout = rate && !days[selected].accepted ? 'Нет принятых звонков' : format(values[selected]);
+  const readout = rate && !days[selected].accepted ? 'No accepted calls' : format(values[selected]);
   const total = days.some(d => rate ? d.accepted : d[metric]);
   return <Paper variant="outlined">
     <h3>{title}</h3>
-    {!total ? <div className="admin-empty">Нет данных</div> : <>
+    {!total ? <div className="admin-empty">No data</div> : <>
       <div className="admin-readout">{date(days[selected].day)} · <b>{readout}</b></div>
       <div className="admin-plot" role="slider" aria-label={title} tabIndex={0}
         aria-valuemin={1} aria-valuemax={days.length} aria-valuenow={selected + 1}
@@ -64,7 +65,7 @@ function Daily({ days, title, metric }) {
 
 function Results({ totals }) {
   return <Paper variant="outlined">
-    <h3>Результаты звонков</h3>
+    <h3>Call outcomes</h3>
     {Object.entries(outcomes).map(([key, label]) =>
       <div key={key} className="admin-result">
         <span>{label}</span>
@@ -77,39 +78,39 @@ function Results({ totals }) {
 function Dashboard({ data }) {
   const { live, totals: t, days } = data;
   return <>
-    <Cards title="Сейчас" values={{
-      'Постоянные аккаунты': live.accounts, 'Через Google': live.google, 'С паролем': live.password,
-      'Активные за 24 часа': live.active24, 'Онлайн · постоянные': live.registered, 'Онлайн · гости': live.guests,
-      'Разговоры сейчас': live.activeCalls, 'Подписки на уведомления': live.subscriptions,
+    <Cards title="Right now" values={{
+      'Registered accounts': live.accounts, 'Google accounts': live.google, 'Password accounts': live.password,
+      'Active in the last 24 hours': live.active24, 'Registered users online': live.registered, 'Guests online': live.guests,
+      'Active calls': live.activeCalls, 'Notification subscriptions': live.subscriptions,
     }} />
-    <Cards title="Регистрации за период" values={{
-      'Новые аккаунты': t.accounts, 'Новые гостевые сессии': t.guests, 'Закрепили ID': t.reserved,
-      'Конверсия гостей': percent(ratio(t.reserved, t.guests)),
+    <Cards title="Registrations during this period" values={{
+      'New accounts': t.accounts, 'New guest sessions': t.guests, 'Guests who claimed an ID': t.reserved,
+      'Guest conversion rate': percent(ratio(t.reserved, t.guests)),
     }} />
-    <Cards title="Звонки за период" values={{
-      'Попытки': t.attempts, 'Принятые': t.accepted, 'Успешные соединения': t.connected,
-      'Успех среди принятых': percent(ratio(t.connected, t.accepted)),
-      'Пропущенные': t.missed, 'Отклонённые': t.declined, 'Отменённые': t.cancelled,
-      'Ошибки соединения': t.failed,
-      'Средний разговор': duration(t.durationMs / (t.completed || 1)),
-      'Всего в разговоре': duration(t.durationMs),
-      'Установка соединения в среднем': number(t.setupMs / (t.connected || 1) / 1000) + ' с',
+    <Cards title="Calls during this period" values={{
+      'Call attempts': t.attempts, 'Accepted calls': t.accepted, 'Successful connections': t.connected,
+      'Connection success rate': percent(ratio(t.connected, t.accepted)),
+      'Missed': t.missed, 'Declined': t.declined, 'Canceled': t.cancelled,
+      'Connection errors': t.failed,
+      'Average call duration': duration(t.durationMs / (t.completed || 1)),
+      'Total call duration': duration(t.durationMs),
+      'Average connection time': number(t.setupMs / (t.connected || 1) / 1000) + ' s',
     }} />
     <section>
-      <h2>Динамика за период</h2>
+      <h2>Daily trends</h2>
       <div className="admin-charts">
-        <Daily days={days} metric="accounts" title="Новые аккаунты" />
-        <Daily days={days} metric="guests" title="Новые гостевые сессии" />
-        <Daily days={days} metric="active" title="Активные постоянные пользователи" />
-        <Daily days={days} metric="attempts" title="Попытки звонков" />
+        <Daily days={days} metric="accounts" title="New accounts" />
+        <Daily days={days} metric="guests" title="New guest sessions" />
+        <Daily days={days} metric="active" title="Active registered users" />
+        <Daily days={days} metric="attempts" title="Call attempts" />
         <Results totals={t} />
-        <Daily days={days} metric="rate" title="Успешность среди принятых" />
+        <Daily days={days} metric="rate" title="Connection success rate for accepted calls" />
       </div>
     </section>
     <Typography component="footer" variant="body2" color="text.secondary">
-      Данные с {new Date(data.started).toLocaleString('ru-RU', { timeZone: 'Europe/Kyiv' })}. Даты по Киеву.
-      Конверсия учитывает закрепление ID паролем среди гостей, начавших сессию в выбранный период.
-      Звонки относятся к дате начала. Длительность учитывается после завершения разговора.
+      Data since {new Date(data.started).toLocaleString('en-US', { timeZone: 'Europe/Kyiv' })}. Dates are in Kyiv time.
+      Guest conversion is the percentage of guests who started a session during this period and claimed their ID with a password.
+      Calls are counted on the day they start. Duration is added when the call ends.
     </Typography>
   </>;
 }
@@ -131,7 +132,7 @@ export default function Admin() {
           { signal: controller.signal, cache: 'no-store' });
         if (response.status === 401 || response.status === 403) {
           setData(null);
-          setError('Доступ только для владельца проекта.');
+          setError('Only the project owner can access this page.');
           return;
         }
         if (!response.ok) throw Error();
@@ -142,7 +143,7 @@ export default function Admin() {
       } catch {
         if (controller.signal.aborted) return;
         setData(null);
-        setError('Не удалось обновить данные.');
+        setError('Could not refresh the data.');
       }
       timer = setTimeout(refresh, 30000);
     }
@@ -159,21 +160,21 @@ export default function Admin() {
   }, [path, revision]);
   return <Box className="connect-admin">
     <header><img src="/connect.svg" alt="Connect" />
-      {data && <span>Обновлено в {new Date(data.now).toLocaleTimeString('ru-RU')}</span>}
+      {data && <span>Updated at {new Date(data.now).toLocaleTimeString('en-US')}</span>}
     </header>
-    {error ? <Alert severity="warning">{error} <Link href="/">Открыть Connect</Link></Alert> :
+    {error ? <Alert severity="warning">{error} <Link href="/">Open Connect</Link></Alert> :
       !data ? <LinearProgress /> : <>
         <div className="admin-controls">
-          <Tabs value={section} aria-label="Разделы" onChange={(_, next) => { setData(null); setSection(next); }}
+          <Tabs value={section} aria-label="Sections" onChange={(_, next) => { setData(null); setSection(next); }}
             sx={{ '& .MuiTab-root': { textTransform: 'none', px: 1, minWidth: 0, fontSize: 15 },
               '& .MuiTab-root.Mui-selected': { color: 'primary.dark' } }}>
-            <Tab value="statistics" label="Статистика" />
-            <Tab value="feedback" label={<Box component="span">Обратная связь
+            <Tab value="statistics" label="Statistics" />
+            <Tab value="feedback" label={<Box component="span">Feedback
               <Box component="span" sx={{ ml: 0.75, px: 0.75, py: 0.25, borderRadius: 3, fontSize: 13,
                 color: 'primary.dark', bgcolor: '#D8F1F0' }}>{data.newFeedback}</Box>
             </Box>} />
           </Tabs>
-          {section === 'statistics' && <ToggleButtonGroup size="small" exclusive value={period} aria-label="Период"
+          {section === 'statistics' && <ToggleButtonGroup size="small" exclusive value={period} aria-label="Period"
             onChange={(_, next) => { if (next) { setData(null); setPeriod(next); } }}>
             {Object.entries(periods).map(([value, label]) =>
               <ToggleButton key={value} value={value}>{label}</ToggleButton>)}

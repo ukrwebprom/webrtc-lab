@@ -26,7 +26,7 @@ for (const width of [320, 1280]) {
       };
       await open(0);
       await expect(page.getByRole('menuitem')).toHaveCount(3);
-      await page.getByRole('menuitem', { name: 'Скопировать Connect ID' }).click();
+      await page.getByRole('menuitem', { name: 'Copy Connect ID' }).click();
       expect(await page.evaluate(() => window.copied)).toBe('10000004');
       await open(1);
       await expect(page.getByRole('menuitem')).toHaveCount(7);

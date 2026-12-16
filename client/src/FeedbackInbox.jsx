@@ -4,28 +4,28 @@ import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, 
 import { categories, statuses } from './feedback.js';
 import { apiFetch } from './network.js';
 
-const date = value => new Date(value).toLocaleString('ru-RU', { timeZone: 'Europe/Kyiv' });
-const permissions = { granted: 'Разрешены', denied: 'Запрещены', default: 'Не выбрано', unavailable: 'Недоступно' };
-const readable = value => value === 'unknown' ? 'Не определено' : value;
+const date = value => new Date(value).toLocaleString('en-US', { timeZone: 'Europe/Kyiv' });
+const permissions = { granted: 'Allowed', denied: 'Blocked', default: 'Not set', unavailable: 'Unavailable' };
+const readable = value => value === 'unknown' ? 'Unknown' : value;
 
 function TechnicalInfo({ info }) {
   const a = info.audio;
   const fields = {
-    'ОС': readable(info.os),
-    'Браузер': info.browser === 'unknown' ? 'Не определено' : info.browser + ' ' + info.browserVersion,
+    'Operating system': readable(info.os),
+    'Browser': info.browser === 'unknown' ? 'Unknown' : info.browser + ' ' + info.browserVersion,
     'Connect': info.appVersion,
-    'Запуск': info.mode === 'installed' ? 'Приложение' : 'Браузер',
-    'Поддержка уведомлений': info.notifications ? 'Да' : 'Нет',
-    'Разрешение': permissions[info.permission],
+    'Launch mode': info.mode === 'installed' ? 'Installed app' : 'Browser',
+    'Notification support': info.notifications ? 'Yes' : 'No',
+    'Permission': permissions[info.permission],
     ...(a && {
-      'WebRTC': a.connected ? 'Соединение установлено' : 'Соединение не установлено',
-      'Время установки': a.elapsedMs + ' мс',
-      'Состояние ICE': a.iceState,
-      'Пара ICE': readable(a.localType) + ' / ' + readable(a.remoteType),
+      'WebRTC': a.connected ? 'Connected' : 'Not connected',
+      'Connection time': a.elapsedMs + ' ms',
+      'ICE state': a.iceState,
+      'ICE candidate pair': readable(a.localType) + ' / ' + readable(a.remoteType),
     }),
   };
   return <Box sx={{ mt: 3 }}>
-    <Typography fontWeight={600}>Техническая информация</Typography>
+    <Typography fontWeight={600}>Technical information</Typography>
     {Object.entries(fields).map(([name, value]) => <Box key={name} sx={{
       display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mt: 1, fontSize: 14,
     }}><Box component="span" sx={{ color: 'text.secondary' }}>{name}</Box><span>{value}</span></Box>)}
@@ -44,7 +44,7 @@ export function FeedbackInbox({ data, filters, onFilters, onChange }) {
         if (next[key] === 'all') delete next[key];
         onFilters(next);
       }}>
-      <MenuItem value="all">Все</MenuItem>
+      <MenuItem value="all">All</MenuItem>
       {Object.entries(choices).map(([key, name]) => <MenuItem key={key} value={key}>{name}</MenuItem>)}
     </TextField>;
   }
@@ -61,7 +61,7 @@ export function FeedbackInbox({ data, filters, onFilters, onChange }) {
       const result = await response.json();
       setSelected(status === 'read' ? { ...item, status: result.status } : null);
       onChange(result.newFeedback);
-    } catch { setError('Не удалось обновить сообщение. Попробуйте ещё раз.'); }
+    } catch { setError('Could not update the message. Please try again.'); }
     finally { setPending(false); setConfirm(false); }
   }
   function open(item) {
@@ -73,11 +73,11 @@ export function FeedbackInbox({ data, filters, onFilters, onChange }) {
   const warning = error && <Alert severity="error">{error}</Alert>;
   return <section>
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ maxWidth: 650, mb: 2 }}>
-      {filter('category', 'Категория', categories)}
-      {filter('status', 'Статус', statuses)}
+      {filter('category', 'Category', categories)}
+      {filter('status', 'Status', statuses)}
     </Stack>
     {!selected && warning}
-    {!data.items.length && <Typography color="text.secondary">Нет сообщений</Typography>}
+    {!data.items.length && <Typography color="text.secondary">No messages</Typography>}
     <List disablePadding>
       {data.items.map(item => <ListItemButton divider key={item.id} disabled={pending} onClick={() => open(item)}
         sx={{ display: 'block', p: 1.5 }}>
@@ -102,18 +102,18 @@ export function FeedbackInbox({ data, filters, onFilters, onChange }) {
         {warning}
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1, px: 2, pb: 2 }}>
-        <Button color="error" disabled={pending} onClick={() => setConfirm(true)}>Удалить</Button>
-        <Button disabled={pending} onClick={close}>Закрыть</Button>
+        <Button color="error" disabled={pending} onClick={() => setConfirm(true)}>Delete</Button>
+        <Button disabled={pending} onClick={close}>Close</Button>
         {selected.status !== 'processed' && <Button variant="contained" disabled={pending}
-          onClick={() => change(selected, 'processed')}>Отметить как обработанное</Button>}
+          onClick={() => change(selected, 'processed')}>Mark as processed</Button>}
       </DialogActions>
     </Dialog>}
     <Dialog open={confirm} onClose={() => !pending && setConfirm(false)} aria-labelledby="delete-message">
-      <DialogTitle id="delete-message">Удалить сообщение?</DialogTitle>
-      <DialogContent>Восстановить сообщение будет невозможно.</DialogContent>
+      <DialogTitle id="delete-message">Delete this message?</DialogTitle>
+      <DialogContent>This action cannot be undone.</DialogContent>
       <DialogActions>
-        <Button disabled={pending} onClick={() => setConfirm(false)}>Отмена</Button>
-        <Button disabled={pending} color="error" onClick={() => change(selected, null)}>Удалить</Button>
+        <Button disabled={pending} onClick={() => setConfirm(false)}>Cancel</Button>
+        <Button disabled={pending} color="error" onClick={() => change(selected, null)}>Delete</Button>
       </DialogActions>
     </Dialog>
   </section>;

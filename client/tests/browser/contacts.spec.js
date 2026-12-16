@@ -13,8 +13,8 @@ test('personal desktop, exact search, offline contacts, presence and removal', a
     await page.goto('/');
     await expect(page.locator('header[data-connected="true"]')).toBeVisible();
     await expect(page.getByRole('list', { name: 'Contacts' }).getByRole('button')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Главное меню' }).click();
-    await page.getByRole('menuitem', { name: 'Добавить контакт' }).click();
+    await page.getByRole('button', { name: 'Main menu' }).click();
+    await page.getByRole('menuitem', { name: 'Add contact' }).click();
     const dialog = page.getByRole('dialog', { name: 'Add contact' });
     const input = dialog.getByLabel('Connect ID');
     await input.pressSequentially('1000000');
@@ -25,10 +25,10 @@ test('personal desktop, exact search, offline contacts, presence and removal', a
     await input.fill('1000 0004');
     await expect(input).toHaveValue('10000004');
     await dialog.getByRole('button', { name: 'Search' }).click();
-    await expect(dialog.getByRole('alert')).toHaveText('Нельзя добавить самого себя.');
+    await expect(dialog.getByRole('alert')).toHaveText('You cannot add yourself.');
     await input.fill('99999999');
     await dialog.getByRole('button', { name: 'Search' }).click();
-    await expect(dialog.getByRole('alert')).toHaveText('Пользователь не найден.');
+    await expect(dialog.getByRole('alert')).toHaveText('User not found.');
     await input.fill('10000005');
     await dialog.getByRole('button', { name: 'Search' }).click();
     await expect(dialog.getByText('Evan', { exact: true })).toBeVisible();
@@ -51,11 +51,11 @@ test('personal desktop, exact search, offline contacts, presence and removal', a
     await page.keyboard.press('Escape');
     await page.reload();
     await expect(offline).toBeVisible();
-    await page.getByRole('button', { name: 'Главное меню' }).click();
-    await page.getByRole('menuitem', { name: 'Добавить контакт' }).click();
+    await page.getByRole('button', { name: 'Main menu' }).click();
+    await page.getByRole('menuitem', { name: 'Add contact' }).click();
     await input.fill('10000005');
     await dialog.getByRole('button', { name: 'Search' }).click();
-    await expect(dialog.getByText('Уже в контактах')).toBeVisible();
+    await expect(dialog.getByText('Already in contacts')).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     const evan = await evanContext.newPage();

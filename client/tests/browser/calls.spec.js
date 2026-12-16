@@ -11,8 +11,8 @@ async function userContext(browser, id, second = false) {
 }
 
 async function addContact(page, id) {
-  await page.getByRole('button', { name: 'Главное меню' }).click();
-  await page.getByRole('menuitem', { name: 'Добавить контакт' }).click();
+  await page.getByRole('button', { name: 'Main menu' }).click();
+  await page.getByRole('menuitem', { name: 'Add contact' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add contact' });
   await dialog.getByLabel('Connect ID').fill(id);
   await dialog.getByRole('button', { name: 'Search', exact: true }).click();
@@ -71,8 +71,8 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     await expect(alice.getByRole('button', { name: 'Call Alice', exact: true })).toHaveCount(0);
     await bob.evaluate(() => fetch('/api/contacts/folders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Incoming folder' }) }));
     await bob.getByRole('button', { name: 'Open folder Incoming folder' }).dblclick();
-    await bob.getByRole('button', { name: 'Главное меню' }).click();
-    await bob.getByRole('menuitem', { name: 'Добавить контакт' }).click();
+    await bob.getByRole('button', { name: 'Main menu' }).click();
+    await bob.getByRole('menuitem', { name: 'Add contact' }).click();
     await callContact(alice, 'Bob');
     const incoming = bob.getByRole('dialog', { name: 'Incoming call', exact: true });
     await expect(incoming).toBeVisible();
@@ -89,7 +89,7 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     expect(await alice.evaluate(() => window.testRingtones.every((audio) => audio.paused))).toBe(true);
     expect(await bob.evaluate(() => window.testRingtones.filter((audio) => !audio.paused).length)).toBe(1);
     await callContact(charlie, 'Bob');
-    await expect(charlie.getByText('Пользователь уже участвует в звонке.')).toBeVisible();
+    await expect(charlie.getByText('This user is already on a call.')).toBeVisible();
     await bob.getByRole('button', { name: 'Accept', exact: true }).click();
     await expect(incoming).not.toBeVisible();
     await bob.getByRole('dialog', { name: 'Add contact', exact: true }).getByRole('button', { name: 'Cancel' }).click();
@@ -122,7 +122,7 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     for (const page of [alice, bob]) {
       await expect(page.locator('.call-panel')).not.toBeVisible();
       await expect(page.getByText('Disconnected', { exact: true })).not.toBeVisible();
-      await expect(page.locator('.MuiSnackbar-root')).toContainText('Звонок завершён.');
+      await expect(page.locator('.MuiSnackbar-root')).toContainText('Call ended.');
       expect(await page.evaluate(() => window.testStreams.every((stream) => stream.getTracks().every((track) => track.readyState === 'ended')))).toBe(true);
       expect(await page.evaluate(() => window.testPeers.every((pc) => pc.connectionState === 'closed'))).toBe(true);
     }
@@ -136,7 +136,7 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     await callContact(alice, 'Bob');
     await bob.getByRole('button', { name: 'Decline', exact: true }).click();
     await expect(incoming).not.toBeVisible();
-    await expect(alice.getByText('Звонок отклонён.')).toBeVisible();
+    await expect(alice.getByText('Call declined.')).toBeVisible();
     expect(await bob.evaluate(() => window.testRingtones.every((audio) => audio.paused && audio.currentTime === 0))).toBe(true);
     await callContact(alice, 'Bob');
     await expect(bob.getByRole('button', { name: 'Accept', exact: true })).toBeVisible();
@@ -158,7 +158,7 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     expect(await alice.evaluate(() => window.testStreams.at(-1).getTracks()[0].readyState)).toBe('ended');
     const dashboard = await contexts[0].newPage();
     await dashboard.goto('http://localhost:5174/admin');
-    const chart = dashboard.getByRole('slider', { name: 'Попытки звонков' });
+    const chart = dashboard.getByRole('slider', { name: 'Call attempts' });
     await expect(chart).toBeVisible();
     await chart.press('ArrowLeft');
     await expect(chart).toHaveAttribute('aria-valuenow', '6');
@@ -179,7 +179,7 @@ test('microphone permission denial ends the call for both clients', async ({ bro
     await addContact(alice, '10000002');
     await callContact(alice, 'Bob');
     await bob.getByRole('button', { name: 'Accept', exact: true }).click();
-    await expect(bob.getByText(/Доступ к микрофону запрещён/)).toBeVisible();
+    await expect(bob.getByText(/Microphone access denied/)).toBeVisible();
     await expect(alice.locator('.call-panel')).not.toBeVisible();
     await expect(alice.getByRole('button', { name: 'Bob, Online', exact: true })).toBeEnabled();
   } finally { await Promise.all(contexts.map(context => context.close())); }

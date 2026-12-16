@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 const login = (context, token = '4'.repeat(64)) => context.addCookies([{ name: 'connect_session', value: token, url: 'http://localhost:5174', httpOnly: true }]);
-const welcome = page => page.getByRole('dialog', { name: 'Всё готово!' });
+const welcome = page => page.getByRole('dialog', { name: 'You’re all set!' });
 
 test('first Google login, dismissed installation, reload, account and browser isolation', async ({ page, context, browser }) => {
   await page.route('**/api/auth/config', route => route.fulfill({ json: { clientId: 'test' } }));
@@ -32,10 +32,10 @@ test('first Google login, dismissed installation, reload, account and browser is
     event.userChoice = Promise.resolve({ outcome: 'dismissed' });
     window.dispatchEvent(event);
   });
-  await page.getByText('Установить приложение', { exact: true }).click();
+  await page.getByText('Install app', { exact: true }).click();
   expect(await page.evaluate(() => window.prompted)).toBe(true);
-  await expect(page.getByText('Приложение установлено')).toHaveCount(0);
-  await page.getByText('Продолжить').click();
+  await expect(page.getByText('App installed')).toHaveCount(0);
+  await page.getByText('Continue').click();
   await page.reload();
   await expect(page.locator('header[data-connected="true"]')).toBeVisible();
   await expect(welcome(page)).toHaveCount(0);
@@ -62,16 +62,16 @@ test('iPhone browser and home screen each offer setup once', async ({ browser })
     await login(context);
     const page = await context.newPage();
     await page.goto('/');
-    await expect(page.getByText(/Нажмите «Поделиться»/)).toBeVisible();
-    await expect(page.getByText('Разрешить уведомления')).toBeDisabled();
-    await expect(page.getByText('Доступно после установки приложения')).toBeVisible();
+    await expect(page.getByText(/Tap Share/)).toBeVisible();
+    await expect(page.getByText('Allow notifications')).toBeDisabled();
+    await expect(page.getByText('Available after you install the app')).toBeVisible();
     expect(await welcome(page).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await page.getByText('Продолжить').tap();
+    await page.getByText('Continue').tap();
     await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
     await page.reload();
-    await expect(page.getByText('Приложение установлено')).toBeVisible();
-    await expect(page.getByText('Доступно после установки приложения')).toHaveCount(0);
-    await page.getByText('Продолжить').tap();
+    await expect(page.getByText('App installed')).toBeVisible();
+    await expect(page.getByText('Available after you install the app')).toHaveCount(0);
+    await page.getByText('Continue').tap();
     await page.reload();
     await expect(page.locator('header[data-connected="true"]')).toBeVisible();
     await expect(welcome(page)).toHaveCount(0);
@@ -82,13 +82,13 @@ test('manual installation, confirmed installation and unsupported notifications'
   await login(context);
   await page.addInitScript(() => { delete window.PushManager; });
   await page.goto('/');
-  await expect(page.getByText(/Этот браузер не поддерживает уведомления/)).toBeVisible();
-  await page.getByText('Установить приложение', { exact: true }).click();
-  await expect(page.getByText(/В меню браузера/)).toBeVisible();
+  await expect(page.getByText(/This browser does not support notifications/)).toBeVisible();
+  await page.getByText('Install app', { exact: true }).click();
+  await expect(page.getByText(/In the browser menu/)).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
-  await expect(page.getByText('Приложение установлено')).toBeVisible();
-  await page.getByText('Продолжить').click();
-  await page.getByLabel('Главное меню').click();
-  await page.getByText('Настройки', { exact: true }).click();
-  await expect(page.getByText('Приложение установлено')).toBeVisible();
+  await expect(page.getByText('App installed')).toBeVisible();
+  await page.getByText('Continue').click();
+  await page.getByLabel('Main menu').click();
+  await page.getByText('Settings', { exact: true }).click();
+  await expect(page.getByText('App installed')).toBeVisible();
 });

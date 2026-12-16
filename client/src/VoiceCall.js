@@ -1,13 +1,13 @@
 const reasons = {
-  name: 'Перед звонком укажите своё имя.',
-  limited: 'Слишком много звонков. Повторите через минуту.',
-  invalid: 'Номер недействителен или срок приглашения истёк.',
-  busy: 'Пользователь уже участвует в звонке.',
-  unavailable: 'Пользователь недоступен.',
-  declined: 'Звонок отклонён.',
-  timeout: 'Время ожидания истекло.',
-  ended: 'Звонок завершён.',
-  'peer-disconnected': 'Собеседник отключился.',
+  name: 'Enter your name before calling.',
+  limited: 'Too many calls. Try again in a minute.',
+  invalid: 'Invalid Connect ID or the invitation has expired.',
+  busy: 'This user is already on a call.',
+  unavailable: 'This user is unavailable.',
+  declined: 'Call declined.',
+  timeout: 'The call timed out.',
+  ended: 'Call ended.',
+  'peer-disconnected': 'The other person disconnected.',
 };
 
 export const idleCall = { status: 'Disconnected', peer: null, busy: false, incoming: false, muted: false, startedAt: null, message: '', playbackBlocked: false };
@@ -108,7 +108,7 @@ export class VoiceCall {
       },
       disconnect: () => {
         this.checking = null;
-        this.finish('Соединение с сервером потеряно.', false);
+        this.finish('Lost connection to the server.', false);
       },
     };
     for (const [event, handler] of Object.entries(this.handlers)) socket.on(event, handler);
@@ -132,14 +132,14 @@ export class VoiceCall {
   deadline(call, ms) {
     clearTimeout(call.timer);
     call.timer = setTimeout(() => {
-      if (this.current === call) this.finish('Не удалось установить звонок. Время ожидания истекло.');
+      if (this.current === call) this.finish('The connection timed out before the call could start.');
     }, ms);
   }
 
   start(peer) {
     if (this.current || !this.socket.connected) return;
     if (!globalThis.crypto?.randomUUID || !navigator.mediaDevices?.getUserMedia) {
-      this.update({ ...idleCall, peer, message: 'Для микрофона нужен HTTPS (или localhost) и браузер с WebRTC.' });
+      this.update({ ...idleCall, peer, message: 'Microphone access requires HTTPS or localhost and a browser that supports WebRTC.' });
       return;
     }
     const call = this.begin(crypto.randomUUID(), peer, false);
@@ -164,12 +164,12 @@ export class VoiceCall {
   decline() {
     if (!this.current) return;
     this.socket.emit('call:decline', { callId: this.current.id });
-    this.finish('Звонок отклонён.', false);
+    this.finish('Call declined.', false);
   }
 
   async prepare(call) {
     if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === 'undefined') {
-      throw new Error('Для микрофона нужен браузер с WebRTC и HTTPS (или localhost).');
+      throw new Error('Microphone access requires HTTPS or localhost and a browser that supports WebRTC.');
     }
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
@@ -187,7 +187,7 @@ export class VoiceCall {
     stream.getTracks().forEach((track) => {
       pc.addTrack(track, stream);
       track.onended = () => {
-        if (this.current === call) this.finish('Микрофон отключён.');
+        if (this.current === call) this.finish('Microphone disconnected.');
       };
     });
     pc.onicecandidate = ({ candidate }) => {
@@ -208,13 +208,13 @@ export class VoiceCall {
         clearTimeout(call.disconnectTimer);
         this.update({ status: 'Connected', message: '', startedAt: this.state.startedAt || Date.now() });
       } else if (pc.connectionState === 'disconnected') {
-        this.update({ status: 'Disconnected', message: 'Связь прервана. Ожидаем восстановления…' });
+        this.update({ status: 'Disconnected', message: 'Connection interrupted. Reconnecting…' });
         clearTimeout(call.disconnectTimer);
         call.disconnectTimer = setTimeout(() => {
-          if (this.current === call) this.finish('Связь с собеседником потеряна.');
+          if (this.current === call) this.finish('Lost connection to the other person.');
         }, 10000);
       } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-        this.finish('Не удалось установить или сохранить аудиосоединение.');
+        this.finish('Could not establish or maintain the audio connection.');
       }
     };
     return true;
@@ -269,10 +269,10 @@ export class VoiceCall {
 
   fail(call, error) {
     if (this.current !== call) return;
-    const message = error.name === 'NotAllowedError' ? 'Доступ к микрофону запрещён. Разрешите его в настройках браузера.'
-      : error.name === 'NotFoundError' ? 'Микрофон не найден.'
-        : error.name === 'NotReadableError' ? 'Микрофон недоступен или занят другим приложением.'
-          : error.message || 'Не удалось установить звонок.';
+    const message = error.name === 'NotAllowedError' ? 'Microphone access denied. Allow microphone access in your browser settings.'
+      : error.name === 'NotFoundError' ? 'No microphone found.'
+        : error.name === 'NotReadableError' ? 'The microphone is unavailable or in use by another app.'
+          : error.message || 'Could not connect the call.';
     this.finish(message);
   }
 
@@ -298,7 +298,7 @@ export class VoiceCall {
     call.stream?.getTracks().forEach((track) => { track.onended = null; track.stop(); });
     this.audio.pause();
     this.audio.srcObject = null;
-    this.update({ ...idleCall, peer: call.peer, message: message ?? 'Звонок завершён.' });
+    this.update({ ...idleCall, peer: call.peer, message: message ?? 'Call ended.' });
   }
 
   dispose() {

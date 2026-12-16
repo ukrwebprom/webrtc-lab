@@ -11,7 +11,7 @@ export function registerServiceWorker() {
 export async function pushRequest(path, options) {
   const response = await apiFetch(`/api/push${path}`, options);
   const body = response.status === 204 ? null : await response.json();
-  if (!response.ok) throw new Error(body?.error || 'Не удалось выполнить запрос Web Push.');
+  if (!response.ok) throw new Error(body?.error || 'Could not complete the notification request.');
   return body;
 }
 
@@ -43,17 +43,17 @@ export async function disableNotifications() {
 }
 
 export async function enableNotifications(config, userId) {
-  if (!supportsNotifications() || !config?.enabled) throw new Error('Уведомления пока недоступны.');
+  if (!supportsNotifications() || !config?.enabled) throw new Error('Notifications are currently unavailable.');
   // Invoke synchronously from the menu click, BEFORE any network/worker await.
   const permission = Notification.permission === 'default' ? Notification.requestPermission() : Promise.resolve(Notification.permission);
-  if (await permission !== 'granted') throw new Error('Уведомления не разрешены. Разрешение можно изменить в настройках сайта в браузере.');
+  if (await permission !== 'granted') throw new Error('Notifications are blocked. You can change this in your browser’s site settings.');
   await registerServiceWorker();
   const worker = await navigator.serviceWorker.ready;
   const publicKey = Uint8Array.from(atob(config.publicKey.replace(/-/g, '+').replace(/_/g, '/')), (char) => char.charCodeAt(0));
   let subscription = await worker.pushManager.getSubscription();
   const oldKey = subscription?.options.applicationServerKey;
   if (subscription && (!oldKey || publicKey.some((value, index) => value !== new Uint8Array(oldKey)[index]) || oldKey.byteLength !== publicKey.length)) {
-    if (!await subscription.unsubscribe()) throw new Error('Не удалось обновить push-подписку. Повторите попытку.');
+    if (!await subscription.unsubscribe()) throw new Error('Could not update your notification subscription. Please try again.');
     subscription = null;
   }
   subscription ||= await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });

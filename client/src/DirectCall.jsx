@@ -4,28 +4,28 @@ import { apiFetch } from './network.js';
 
 export const invitation = /^\/call(?:\/|$)/.test(location.pathname);
 const number = location.pathname.split('/').slice(2).join('/').replace(/\/$/, '');
-const invalid = 'Номер не найден или срок приглашения истёк.';
+const invalid = 'Connect ID not found or the invitation has expired.';
 const validId = id => /^[1-9]\d{7}$/.test(id);
 
 export async function share(user, notice) {
   const url = 'https://connect.pochtenique.com/call/' + user.connectId;
-  const text = 'Позвони мне через Connect. Регистрация и установка приложения не нужны.';
+  const text = 'Call me on Connect. No sign-up or installation required.';
   try {
     if (navigator.share) return await navigator.share({ text, url });
     await navigator.clipboard.writeText(url);
-    notice('Ссылка на звонок скопирована');
+    notice('Call link copied');
   } catch (error) {
-    if (error.name !== 'AbortError') notice('Не удалось отправить приглашение. Ссылка: ' + url);
+    if (error.name !== 'AbortError') notice('Could not send the invitation. Use this link: ' + url);
   }
 }
 
 async function lookup(id) {
-  if (!validId(id)) throw new Error(invitation ? invalid : 'Введите восьмизначный Connect ID.');
+  if (!validId(id)) throw new Error(invitation ? invalid : 'Enter an eight-digit Connect ID.');
   const response = await apiFetch('/api/call/' + id);
-  if (response.status === 409) throw new Error('Нельзя позвонить самому себе.');
-  if (response.status === 429) throw new Error('Слишком много запросов. Повторите через минуту.');
+  if (response.status === 409) throw new Error('You cannot call yourself.');
+  if (response.status === 429) throw new Error('Too many requests. Try again in a minute.');
   if (response.status === 404) throw new Error(invalid);
-  if (!response.ok) throw new Error('Не удалось проверить номер.');
+  if (!response.ok) throw new Error('Could not verify this Connect ID.');
   return response.json();
 }
 
@@ -46,7 +46,7 @@ export function DirectCall({ user, disabled, start, guestDial, numberInput, name
       if (!guest || saved.current === value) return;
       const response = await apiFetch('/api/auth/name', { method: 'POST', keepalive: true,
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: value }) });
-      if (!response.ok) throw new Error('Не удалось сохранить имя.');
+      if (!response.ok) throw new Error('Could not save your name.');
       saved.current = value;
     });
     return queue.current;
@@ -68,7 +68,7 @@ export function DirectCall({ user, disabled, start, guestDial, numberInput, name
   useImperativeHandle(guest ? guestDial : null, () => dial);
   async function dial(callback) {
     if (pending || disabled || (!callback && blocked)) return;
-    if (guest && !name.trim()) return setError('Перед звонком укажите своё имя.');
+    if (guest && !name.trim()) return setError('Enter your name before calling.');
     setPending(true);
     setError('');
     try {
@@ -87,22 +87,22 @@ export function DirectCall({ user, disabled, start, guestDial, numberInput, name
       <span>Connect ID · {target.connectId}</span>
     </>}
     {(!invitation || target) && <>
-      {(guest || invitation) && <TextField label="Ваше имя" inputRef={nameInput} value={name} disabled={pending}
+      {(guest || invitation) && <TextField label="Your name" inputRef={nameInput} value={name} disabled={pending}
         slotProps={{ htmlInput: { maxLength: 60, readOnly: !guest } }}
         onChange={event => setName(event.target.value)} />}
-      {!invitation && <TextField inputRef={numberInput} label="Connect ID собеседника" value={input}
+      {!invitation && <TextField inputRef={numberInput} label="Connect ID to call" value={input}
         slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 24 } }}
         onChange={event => setInput(event.target.value)} />}
       <Button type="submit" variant="contained" disableElevation disabled={blocked}
         sx={validateLive ? {
           transition: 'background-color 150ms ease, color 150ms ease',
           '&.Mui-disabled': { bgcolor: '#D8F1F0', color: '#71999B' },
-        } : undefined}>Позвонить</Button>
+        } : undefined}>Call</Button>
     </>}
     {error && <Box role="alert" sx={{ color: 'error.main' }}>{error}</Box>}
     {invitation && <>
-      <small>Регистрация не требуется</small>
-      <Button href="/">На главный экран Connect</Button>
+      <small>No sign-up required</small>
+      <Button href="/">Back to Connect</Button>
     </>}
   </Box>;
 }

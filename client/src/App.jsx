@@ -55,21 +55,21 @@ function GuestPanel({ user, notice, dial, authenticate }) {
   const [initialName, setInitialName] = useState(null);
   const formattedId = user.connectId.slice(0, 4) + ' ' + user.connectId.slice(4);
   return <Box sx={{ mx: 'auto', width: 'min(340px, 90%)', pt: '10vh', textAlign: 'center' }}>
-    <Box sx={{ color: '#60646c' }}>Временный Connect ID</Box>
-    <Button aria-label="Скопировать Connect ID" sx={{ fontSize: 28, letterSpacing: 2, mb: 2 }}
+    <Box sx={{ color: '#60646c' }}>Temporary Connect ID</Box>
+    <Button aria-label="Copy Connect ID" sx={{ fontSize: 28, letterSpacing: 2, mb: 2 }}
       onClick={async () => {
-        try { await navigator.clipboard.writeText(user.connectId); notice('Connect ID скопирован'); }
-        catch { notice('Не удалось скопировать Connect ID.'); }
+        try { await navigator.clipboard.writeText(user.connectId); notice('Connect ID copied'); }
+        catch { notice('Could not copy the Connect ID.'); }
       }}>{formattedId}
       <SvgIcon sx={{ ml: 1 }}><path d="M16 1H4v14h2V3h10V1zm4 4H8v18h12V5zm-2 2v14h-8V7z" /></SvgIcon>
     </Button>
     <DirectCall {...dial} nameInput={nameInput} />
-    <Button sx={{ mt: 1 }} onClick={() => share(user, notice)}>Отправить приглашение</Button>
+    <Button sx={{ mt: 1 }} onClick={() => share(user, notice)}>Send an invitation</Button>
     <Box sx={{ mt: '32px' }}>
       <Link href="#reserve-id" underline="always" aria-haspopup="dialog" onClick={event => {
         event.preventDefault();
         setInitialName(nameInput.current?.value ?? '');
-      }}>Закрепить Connect ID</Link>
+      }}>Claim your Connect ID</Link>
     </Box>
     {initialName !== null && <ReserveIdDialog formattedId={formattedId} initialName={initialName} authenticate={authenticate}
       onClose={() => setInitialName(null)} />}
@@ -105,7 +105,7 @@ export default function App() {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields),
       });
       const data = await response.json().catch(() => null);
-      if (!response.ok || !data?.user) return data?.error || 'Не удалось выполнить запрос.';
+      if (!response.ok || !data?.user) return data?.error || 'Could not complete the request.';
       // Retire the guest socket before its delayed disconnect can reload the success dialog.
       socketRef.current?.disconnect();
       try { localStorage.setItem('connect:account-changed', crypto.randomUUID()); } catch {}
@@ -116,7 +116,7 @@ export default function App() {
       setReserved(true);
       setAccountActions(data);
       setUser(data.user);
-    } catch { return 'Не удалось связаться с сервером.'; }
+    } catch { return 'Could not reach the server.'; }
     finally { authenticating.current = false; }
   }
   const [googleButton, setGoogleButton] = useState(null);
@@ -155,7 +155,7 @@ export default function App() {
     opening.current ??= navigator.locks ? navigator.locks.request('connect-session', openSession) : openSession();
     Promise.all([opening.current, apiFetch('/api/auth/config').then(r => r.json())])
       .then(([session, config]) => { setUser(session.user); setAccountActions(session); setClientId(config.clientId); })
-      .catch(err => { setUser(null); setError(err.message || 'Не удалось связаться с сервером.'); });
+      .catch(err => { setUser(null); setError(err.message || 'Could not reach the server.'); });
   }, []);
 
   useEffect(() => {
@@ -169,12 +169,12 @@ export default function App() {
           if (!response.ok) throw new Error();
           try { localStorage.setItem('connect:account-changed', crypto.randomUUID()); } catch {}
           window.location.reload();
-        } catch { setLoginError('Не удалось войти через Google.'); }
+        } catch { setLoginError('Could not sign in with Google.'); }
       } });
-      window.google.accounts.id.renderButton(googleButton, { theme: 'outline', size: 'large', text: 'signin_with' });
+      window.google.accounts.id.renderButton(googleButton, { theme: 'outline', size: 'large', text: 'signin_with', locale: 'en' });
     };
     if (window.google?.accounts?.id) init();
-    else { const script = document.createElement('script'); script.src = 'https://accounts.google.com/gsi/client'; script.async = true; script.onload = init; script.onerror = () => { if (!cancelled) setLoginError('Не удалось загрузить Google Sign-In.'); }; document.head.appendChild(script); }
+    else { const script = document.createElement('script'); script.src = 'https://accounts.google.com/gsi/client?hl=en'; script.async = true; script.onload = init; script.onerror = () => { if (!cancelled) setLoginError('Could not load Google Sign-In.'); }; document.head.appendChild(script); }
     return () => { cancelled = true; };
   }, [googleButton, guest, clientId]);
 
@@ -218,12 +218,12 @@ export default function App() {
     document.addEventListener('visibilitychange', visibility);
     socket.on('call:dismiss', ({ callId }) => reconcile(callId));
     function retry() {
-      if (!reconnecting) setConnectionNotice('Связь потеряна. Восстанавливаем подключение…');
+      if (!reconnecting) setConnectionNotice('Connection lost. Reconnecting…');
       reconnecting = true;
     }
     socket.on('connect', () => {
       reconcile();
-      if (reconnecting) setConnectionNotice('Соединение восстановлено');
+      if (reconnecting) setConnectionNotice('Connection restored');
       reconnecting = false;
       setOnline(true);
       setError('');
@@ -279,7 +279,7 @@ export default function App() {
     try {
       const path = accountActions.canReturnToMyAccount ? 'return-to-account' : 'switch-test-user';
       const response = await apiFetch(`/api/auth/${path}`, { method: 'POST' });
-      if (!response.ok) throw new Error((await response.json()).error || 'Не удалось переключить аккаунт.');
+      if (!response.ok) throw new Error((await response.json()).error || 'Could not switch accounts.');
       await clearDeviceNotifications();
       // Cookies are shared by tabs in this browser, but never by other devices.
       // No identity or tokens are stored in localStorage: only a reload signal.
@@ -295,13 +295,13 @@ export default function App() {
       await clearDeviceNotifications();
       try { localStorage.setItem('connect:account-changed', crypto.randomUUID()); } catch {}
       window.location.reload();
-    } catch { setError('Не удалось выйти из аккаунта.'); }
+    } catch { setError('Could not sign out.'); }
   }
 
   const dial = { numberInput, user, disabled: !online || call.busy, guestDial,
     start(peer) { setDialOpen(false); voiceRef.current?.start(peer); } };
-  if (user === undefined) return <main>Загрузка…</main>;
-  if (!user) return <main><p role="alert">{error}</p><Button onClick={() => window.location.reload()}>Повторить</Button></main>;
+  if (user === undefined) return <main>Loading…</main>;
+  if (!user) return <main><p role="alert">{error}</p><Button onClick={() => window.location.reload()}>Try again</Button></main>;
 
   return (
     <>
@@ -323,7 +323,7 @@ export default function App() {
                   <PersonOutlineIcon fontSize="small" />
                 </Avatar>
               </IconButton>}
-            <IconButton id="commands-trigger" aria-label="Главное меню" aria-expanded={commands} aria-haspopup="menu"
+            <IconButton id="commands-trigger" aria-label="Main menu" aria-expanded={commands} aria-haspopup="menu"
               onClick={event => setMenuAnchor(event.currentTarget)} sx={{ width: 44, height: 44, color: 'inherit' }}>
               <Badge color="error" variant="dot" invisible={!missed.calls.length}>
                 {commands ? <CloseIcon /> : <MenuIcon />}
@@ -334,11 +334,11 @@ export default function App() {
               slotProps={{ paper: { elevation: 0, sx: { width: 260, mt: 1, border: '1px solid #e2e4e7', borderRadius: 3,
                 '& .MuiMenuItem-root': { gap: 1.5, minHeight: 44, fontSize: 14 },
                 '& .MuiSvgIcon-root': { fontSize: 19 }, '& .MuiDivider-root': { mx: 1.5 } } } }}>
-              {personal && <MenuItem aria-label="Скопировать Connect ID" onClick={run(async () => {
-                try { await navigator.clipboard.writeText(user.connectId); setPushNotice('Connect ID скопирован'); }
-                catch { setPushNotice('Не удалось скопировать Connect ID.'); }
+              {personal && <MenuItem aria-label="Copy Connect ID" onClick={run(async () => {
+                try { await navigator.clipboard.writeText(user.connectId); setPushNotice('Connect ID copied'); }
+                catch { setPushNotice('Could not copy the Connect ID.'); }
               })}>
-                <Box sx={{ flex: 1, color: '#60646c' }}>Мой Connect ID
+                <Box sx={{ flex: 1, color: '#60646c' }}>My Connect ID
                   <Box sx={{ color: 'primary.dark', fontSize: 19, fontWeight: 600, mt: 1 }}>{user.connectId.slice(0, 4)} {user.connectId.slice(4)}</Box>
                 </Box><ContentCopyIcon />
               </MenuItem>}
@@ -352,17 +352,17 @@ export default function App() {
                 if (invitation) window.location.assign('/?dial=1');
                 else if (guest) requestAnimationFrame(() => numberInput.current?.focus());
                 else setDialOpen(true);
-              })}><CallOutlinedIcon />Позвонить по ID</MenuItem>}
-              {commands && !guest && <MenuItem disabled={!online} onClick={run(() => setAddContactOpen(true))}><PersonAddAltIcon />Добавить контакт</MenuItem>}
-              {commands && !guest && <MenuItem disabled={!online || revision === null} onClick={run(() => setCreateFolderOpen(true))}><CreateNewFolderOutlinedIcon />Создать папку</MenuItem>}
-              {commands && <MenuItem onClick={run(() => share(user, setPushNotice))}><ShareOutlinedIcon />Отправить приглашение</MenuItem>}
+              })}><CallOutlinedIcon />Call by ID</MenuItem>}
+              {commands && !guest && <MenuItem disabled={!online} onClick={run(() => setAddContactOpen(true))}><PersonAddAltIcon />Add contact</MenuItem>}
+              {commands && !guest && <MenuItem disabled={!online || revision === null} onClick={run(() => setCreateFolderOpen(true))}><CreateNewFolderOutlinedIcon />Create folder</MenuItem>}
+              {commands && <MenuItem onClick={run(() => share(user, setPushNotice))}><ShareOutlinedIcon />Send an invitation</MenuItem>}
               {commands && <Divider />}
               {commands && <MenuItem onClick={run(() => setMissedOpen(true))}>
-                <PhoneMissedOutlinedIcon />Пропущенные звонки
+                <PhoneMissedOutlinedIcon />Missed calls
                 <Badge badgeContent={missed.calls.length} color="error" sx={{ ml: 'auto', mr: 1 }} />
               </MenuItem>}
-              {commands && !guest && <MenuItem disabled={switching} onClick={run(() => setSettings(true))}><SettingsIcon />Настройки</MenuItem>}
-              {commands && <MenuItem onClick={run(() => setFeedbackOpen(true))}><FeedbackIcon />Обратная связь</MenuItem>}
+              {commands && !guest && <MenuItem disabled={switching} onClick={run(() => setSettings(true))}><SettingsIcon />Settings</MenuItem>}
+              {commands && <MenuItem onClick={run(() => setFeedbackOpen(true))}><FeedbackIcon />Feedback</MenuItem>}
             </Menu>
           </Box>
         </Toolbar>
@@ -374,12 +374,12 @@ export default function App() {
         <DialogTitle id="signup-title">Sign Up</DialogTitle>
         <DialogContent>
           <PasswordLogin authenticate={authenticate} />
-          <p>Зарегистрируйтесь через Google, чтобы получить постоянный Connect ID и сохранять контакты. Если у вас уже есть аккаунт, войдите через ту же кнопку.</p>
+          <p>Sign up with Google to get a permanent Connect ID and save contacts. Already have a Google account linked to Connect? Use the same button to sign in.</p>
           <Box ref={setGoogleButton} sx={{ display: 'flex', justifyContent: 'center' }} />
-          {!clientId && <p>Вход через Google пока недоступен.</p>}
+          {!clientId && <p>Google sign-in is currently unavailable.</p>}
           {loginError && <p className="error" role="alert">{loginError}</p>}
         </DialogContent>
-        <DialogActions><Button onClick={() => setSignup(false)}>Закрыть</Button></DialogActions>
+        <DialogActions><Button onClick={() => setSignup(false)}>Close</Button></DialogActions>
       </Dialog>}
       {createFolderOpen && <FolderDialog revision={revision} onClose={() => setCreateFolderOpen(false)} onSnapshot={onSnapshot} />}
       {addContactOpen && <AddContactDialog onClose={() => setAddContactOpen(false)} contacts={contacts} />}
@@ -397,7 +397,7 @@ export default function App() {
         {error && <p className="error" role="alert">{error}</p>}
         <audio ref={audioRef} autoPlay playsInline />
         <Dialog open={dialOpen} onClose={() => setDialOpen(false)} maxWidth="xs" fullWidth>
-          <DialogTitle>Позвонить по ID</DialogTitle>
+          <DialogTitle>Call by ID</DialogTitle>
           <DialogContent><Box sx={{ pt: 1 }}><DirectCall {...dial} /></Box></DialogContent>
         </Dialog>
         {invitation ? <Box sx={{ mx: 'auto', width: 'min(340px, 90%)', pt: '8vh' }}>
@@ -407,9 +407,9 @@ export default function App() {
           onAddContact={() => setAddContactOpen(true)} onCreateFolder={() => setCreateFolderOpen(true)} />}
         {call.peer && call.busy && !isIncomingCall(call) && (
           <section className="call-panel" aria-labelledby="call-heading">
-            <h2 id="call-heading">{call.incoming ? 'Входящий звонок' : 'Звонок'}: {call.peer.name}</h2>
+            <h2 id="call-heading">{call.incoming ? 'Incoming call' : 'Call'}: {call.peer.name}</h2>
             <p role="status">{call.status}</p>
-            {call.startedAt && <p>Длительность: <time>{String(Math.floor(elapsed / 60)).padStart(2, '0')}:{String(elapsed % 60).padStart(2, '0')}</time></p>}
+            {call.startedAt && <p>Duration: <time>{String(Math.floor(elapsed / 60)).padStart(2, '0')}:{String(elapsed % 60).padStart(2, '0')}</time></p>}
             {call.message && <p role="status">{call.message}</p>}
             {call.busy && (
               <div className="actions">
@@ -427,7 +427,7 @@ export default function App() {
                 )}
               </div>
             )}
-            {call.playbackBlocked && <button type="button" onClick={() => voiceRef.current.play()}>Включить звук</button>}
+            {call.playbackBlocked && <button type="button" onClick={() => voiceRef.current.play()}>Enable audio</button>}
           </section>
         )}
       </main>

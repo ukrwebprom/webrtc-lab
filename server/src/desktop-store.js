@@ -65,11 +65,11 @@ export function createDesktopStore(db, publicUser, users, userPresence) {
   function scope(owner, folderId) { return entries(owner).filter((item) => item.folder_id === folderId); }
   function folder(owner, id) {
     if (id === null) return;
-    if (!Number.isSafeInteger(id) || !db.prepare('SELECT 1 FROM desktop_items WHERE owner_id = ? AND id = ? AND contact_id IS NULL').get(owner, id)) fail(404, 'Папка не найдена.');
+    if (!Number.isSafeInteger(id) || !db.prepare('SELECT 1 FROM desktop_items WHERE owner_id = ? AND id = ? AND contact_id IS NULL').get(owner, id)) fail(404, 'Folder not found.');
   }
   function contact(owner, id) {
     const item = db.prepare('SELECT * FROM desktop_items WHERE owner_id = ? AND contact_id = ?').get(owner, id);
-    if (!item) fail(404, 'Контакт не найден.');
+    if (!item) fail(404, 'Contact not found.');
     return item;
   }
   const assign = db.prepare('UPDATE desktop_items SET position = ? WHERE owner_id = ? AND id = ?');
@@ -84,7 +84,7 @@ export function createDesktopStore(db, publicUser, users, userPresence) {
   function mutate(owner, expected, action) {
     db.exec('BEGIN IMMEDIATE');
     try {
-      if (expected !== undefined && (!Number.isSafeInteger(expected) || expected !== revision(owner))) fail(409, 'Рабочий стол изменился в другой вкладке. Повторите действие.');
+      if (expected !== undefined && (!Number.isSafeInteger(expected) || expected !== revision(owner))) fail(409, 'Your desktop changed in another tab. Please try again.');
       const result = action();
       normalize(owner);
       db.prepare('INSERT INTO desktop_state(owner_id, revision) VALUES (?, 1) ON CONFLICT(owner_id) DO UPDATE SET revision = revision + 1').run(owner);
@@ -93,7 +93,7 @@ export function createDesktopStore(db, publicUser, users, userPresence) {
     } catch (error) { db.exec('ROLLBACK'); throw error; }
   }
   function name(value) {
-    if (typeof value !== 'string' || !value.trim() || value.trim().length > 60) fail(400, 'Введите название папки от 1 до 60 символов.');
+    if (typeof value !== 'string' || !value.trim() || value.trim().length > 60) fail(400, 'Enter a folder name between 1 and 60 characters long.');
     return value.trim();
   }
   return {
@@ -135,14 +135,14 @@ export function createDesktopStore(db, publicUser, users, userPresence) {
       mutate(owner, expected, () => {
         folder(owner, folderId);
         const current = scope(owner, folderId);
-        if (!Array.isArray(ids) || ids.length !== current.length || new Set(ids).size !== ids.length || ids.some((id) => !Number.isSafeInteger(id) || !current.some((item) => item.id === id))) fail(400, 'Некорректный порядок элементов.');
+        if (!Array.isArray(ids) || ids.length !== current.length || new Set(ids).size !== ids.length || ids.some((id) => !Number.isSafeInteger(id) || !current.some((item) => item.id === id))) fail(400, 'Invalid item order.');
         ids.forEach((id, position) => assign.run(position, owner, id));
       });
     },
     position(owner, id, position, expected) {
       const item = contact(owner, id);
       const ids = scope(owner, item.folder_id).map((entry) => entry.id);
-      if (!Number.isSafeInteger(position) || position < 0 || position >= ids.length) fail(400, 'Некорректная позиция.');
+      if (!Number.isSafeInteger(position) || position < 0 || position >= ids.length) fail(400, 'Invalid position.');
       ids.splice(ids.indexOf(item.id), 1);
       ids.splice(position, 0, item.id);
       this.reorder(owner, item.folder_id, ids, expected);

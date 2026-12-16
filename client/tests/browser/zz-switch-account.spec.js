@@ -39,7 +39,7 @@ test('owner switches and returns, other devices stay signed in, Test User can ca
     expect((await owner.request.get('http://localhost:5174/api/admin/feedback')).status()).toBe(403);
     await expect.poll(async () => (await session(tab)).user?.name).toBe('Test User');
     await expect(owner.locator('header[data-connected="true"]')).toBeVisible();
-    await owner.getByText('Продолжить', { exact: true }).click();
+    await owner.getByText('Continue', { exact: true }).click();
     // Close the shared-cookie tab so incoming calls target this page.
     await tab.close();
     const testUser = (await session(owner)).user;

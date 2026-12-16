@@ -56,12 +56,12 @@ export function createFeedback(db, sourceIp) {
         /[\0-\x08\x0b\x0c\x0e-\x1f]/.test(message) || [...body.message].length > 3000 ||
         (body.includeTechnical !== undefined && typeof body.includeTechnical !== 'boolean') ||
         (body.includeTechnical ? !validTechnical(body.technical) : body.technical !== undefined)) {
-      return res.status(400).json({ error: 'Проверьте категорию, сообщение и приложенные данные.' });
+      return res.status(400).json({ error: 'Check the category, message, and technical information.' });
     }
     purge();
     const key = createHmac('sha256', secret).update(sourceIp(req)).digest('hex');
     if (limited(key, 5) || limited('total', 500)) {
-      return res.status(429).json({ error: 'Слишком много сообщений. Попробуйте позже.' });
+      return res.status(429).json({ error: 'Too many messages. Try again later.' });
     }
     db.prepare('INSERT INTO feedback(created_at,category,message,technical) VALUES (?,?,?,?)')
       .run(Date.now(), body.category, message, body.includeTechnical ? JSON.stringify(body.technical) : null);

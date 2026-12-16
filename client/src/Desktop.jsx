@@ -84,7 +84,7 @@ export function ContactDesktop({ contacts, folders, missedCalls = [], revision, 
   function failed(error) { if (error.desktop) onSnapshot(error.desktop); onError(error.message); }
   async function change(path, method, body = {}) {
     const result = await contactRequest(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, revision }) });
-    if (!result || !Array.isArray(result.folders) || !Number.isSafeInteger(result.revision)) throw new Error('Сервер не поддерживает организацию рабочего стола. Требуется обновление сервера.');
+    if (!result || !Array.isArray(result.folders) || !Number.isSafeInteger(result.revision)) throw new Error('Update the server to organize your desktop.');
     onSnapshot(result);
   }
   const sorting = useDesktopSort({ items, revision, enabled: supported && online && !busy, scope, onError: failed, onLongPress: openMenu, save: async (drop) => {
@@ -106,7 +106,7 @@ export function ContactDesktop({ contacts, folders, missedCalls = [], revision, 
     <Box component="span" title={item.name} className="desktop-name">{item.name}</Box>
   </>;
   return <>
-    {!supported && <Box role="alert" sx={{ color: '#60646c', fontSize: 14, mb: 2 }}>Для сортировки и папок требуется обновление сервера.</Box>}
+    {!supported && <Box role="alert" sx={{ color: '#60646c', fontSize: 14, mb: 2 }}>Update the server to arrange contacts and use folders.</Box>}
     {opened && <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2, minWidth: 0 }}>
       <Button onClick={() => { setFolderId(null); setSelectedKey(null); setMenu(null); }}>← Desktop</Button>
       <Box component="h2" sx={{ m: 0, fontSize: 18, overflowWrap: 'anywhere' }}>{opened.name}</Box>

@@ -12,8 +12,8 @@ test('responsive ordering, folders, touch sorting and folder deletion retain con
       const res = await fetch('/api/contacts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ connectId }) });
       if (!res.ok) throw new Error('Unable to add contact');
     }, connectId);
-    await page.getByRole('button', { name: 'Главное меню' }).click();
-    await page.getByRole('menuitem', { name: 'Создать папку' }).click();
+    await page.getByRole('button', { name: 'Main menu' }).click();
+    await page.getByRole('menuitem', { name: 'Create folder' }).click();
     await page.getByLabel('Folder name').fill('Friends');
     await page.getByRole('button', { name: 'Create', exact: true }).click();
     const evan = page.getByRole('button', { name: 'Evan, Offline', exact: true });
@@ -136,8 +136,8 @@ test('mouse selection, confirmation and touch long press', async ({ browser }) =
     await expect(dialog).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.locator('.MuiModal-root')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Главное меню' }).click();
-    await page.getByRole('menuitem', { name: 'Создать папку' }).click();
+    await page.getByRole('button', { name: 'Main menu' }).click();
+    await page.getByRole('menuitem', { name: 'Create folder' }).click();
     await page.getByLabel('Folder name').fill('Touch folder');
     await page.getByRole('button', { name: 'Create', exact: true }).click();
     await expect(page.locator('.MuiModal-root')).toHaveCount(0);

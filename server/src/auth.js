@@ -103,7 +103,7 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false, test
       token = /(?:^|;\s*)connect_session=([a-f0-9]{64})/.exec(req.headers.cookie)[1];
       db.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ?').run(Date.now() + day, current.tokenHash);
     } else {
-      if (!allowCreation()) return res.status(429).json({ error: 'Слишком много гостевых сессий. Повторите позже.' });
+      if (!allowCreation()) return res.status(429).json({ error: 'Too many guest sessions. Try again later.' });
       token = randomBytes(32).toString('hex');
       transaction(() => {
         const now = new Date().toISOString();
@@ -164,9 +164,9 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false, test
   }
   function switchAccount(req, res, returning = false) {
     const current = session(req);
-    if (!current) { res.status(401).json({ error: 'Необходимо войти в аккаунт.' }); return null; }
+    if (!current) { res.status(401).json({ error: 'Please sign in to continue.' }); return null; }
     if (!(returning ? current.canReturnToMyAccount : current.canSwitchToTestUser)) {
-      res.status(403).json({ error: 'Переключение аккаунта недоступно.' }); return null;
+      res.status(403).json({ error: 'Account switching is unavailable.' }); return null;
     }
     const targetId = returning ? current.originalUserId : testUser.id;
     const token = randomBytes(32).toString('hex');

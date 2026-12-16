@@ -9,7 +9,7 @@ test('offline missed call, folder badges, read snapshot and live notifications a
     const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     return response.json();
   }, { path, body });
-  const badge = (page) => page.getByRole('button', { name: 'Главное меню' }).locator('.MuiBadge-dot');
+  const badge = (page) => page.getByRole('button', { name: 'Main menu' }).locator('.MuiBadge-dot');
   try {
     const caller = await contexts[0].newPage(); await caller.goto('/');
     await expect(caller.locator('header[data-connected="true"]')).toBeVisible();
@@ -17,7 +17,7 @@ test('offline missed call, folder badges, read snapshot and live notifications a
     // Recipient has no live socket, even if presence is still in its grace period.
     await caller.getByRole('button', { name: /^Evan,/ }).dblclick();
     await caller.getByRole('button', { name: 'Call Evan', exact: true }).click();
-    await expect(caller.getByText(/Пользователь недоступен/)).toBeVisible();
+    await expect(caller.getByText(/This user is unavailable/)).toBeVisible();
     const receiver = await contexts[1].newPage(), device = await contexts[2].newPage();
     await receiver.goto('/'); await device.goto('/');
     await expect(badge(receiver)).not.toHaveClass(/MuiBadge-invisible/); await expect(badge(device)).not.toHaveClass(/MuiBadge-invisible/);
@@ -33,9 +33,9 @@ test('offline missed call, folder badges, read snapshot and live notifications a
     const charlie = receiver.getByRole('button', { name: 'Charlie, Online' });
     await expect(charlie.locator('.MuiBadge-standard')).toHaveText('1');
     await expect(charlie.locator('.MuiBadge-dot')).toHaveCSS('background-color', 'rgb(37, 150, 91)');
-    await receiver.getByRole('button', { name: 'Главное меню' }).click();
-    await expect(receiver.getByRole('menuitem', { name: 'Пропущенные звонки' }).locator('.MuiBadge-standard')).toHaveText('1');
-    await receiver.getByRole('menuitem', { name: 'Пропущенные звонки' }).click();
+    await receiver.getByRole('button', { name: 'Main menu' }).click();
+    await expect(receiver.getByRole('menuitem', { name: 'Missed calls' }).locator('.MuiBadge-standard')).toHaveText('1');
+    await receiver.getByRole('menuitem', { name: 'Missed calls' }).click();
     const drawer = receiver.getByRole('dialog', { name: 'Missed calls', exact: true });
     await expect(drawer.getByRole('listitem')).toHaveCount(1);
     await expect(badge(device)).toHaveClass(/MuiBadge-invisible/);
@@ -48,8 +48,8 @@ test('offline missed call, folder badges, read snapshot and live notifications a
     await expect(drawer.getByRole('listitem')).toHaveCount(1);
     await receiver.screenshot({ path: testInfo.outputPath('missed-mobile.png'), animations: 'disabled' });
     await drawer.getByRole('button', { name: 'Close missed calls' }).click();
-    await receiver.getByRole('button', { name: 'Главное меню' }).click();
-    await receiver.getByRole('menuitem', { name: 'Пропущенные звонки' }).click();
+    await receiver.getByRole('button', { name: 'Main menu' }).click();
+    await receiver.getByRole('menuitem', { name: 'Missed calls' }).click();
     await expect(drawer.getByRole('listitem')).toHaveCount(1);
     await expect(badge(device)).toHaveClass(/MuiBadge-invisible/);
     await drawer.getByRole('button', { name: 'Call back Charlie' }).click();

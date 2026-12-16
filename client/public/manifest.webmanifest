@@ -1,6 +1,7 @@
 {
   "id": "/",
   "name": "Connect",
+  "lang": "en",
   "short_name": "Connect",
   "start_url": "/",
   "scope": "/",

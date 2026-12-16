@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 
 const derive = promisify(scrypt);
 const options = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
-const invalid = 'Неверный Connect ID или пароль.';
+const invalid = 'Incorrect Connect ID or password.';
 
 export function passwordAuth({ db, session, transaction, rotate, sendSession }) {
   const attempts = new Map();
@@ -25,13 +25,13 @@ export function passwordAuth({ db, session, transaction, rotate, sendSession }) 
     const { name, connectId, password, confirmation } = req.body ?? {};
     const number = typeof connectId === 'string' ? connectId.replace(/\s/g, '') : '';
     const validNumber = /^[1-9]\d{7}$/.test(number);
-    const throttle = () => res.status(429).json({ error: 'Слишком много попыток. Попробуйте позже.' });
+    const throttle = () => res.status(429).json({ error: 'Too many attempts. Try again later.' });
     if (limited('ip:' + ip, 30) || running >= 4) {
       throttle();
       return;
     }
     const guest = session(req);
-    const stale = () => res.status(409).json({ error: 'Гостевая сессия изменилась. Обновите страницу.' });
+    const stale = () => res.status(409).json({ error: 'Your guest session has changed. Refresh the page.' });
     if (guest?.user.type !== 'guest' || (reserve && number !== guest.user.connectId)) {
       stale();
       return;
@@ -41,12 +41,12 @@ export function passwordAuth({ db, session, transaction, rotate, sendSession }) 
       return;
     }
     if (reserve && (typeof name !== 'string' || !name.trim() || name.length > 60 || /[\x00-\x1f]/.test(name))) {
-      res.status(400).json({ error: 'Введите имя или псевдоним до 60 символов.' });
+      res.status(400).json({ error: 'Enter a name or nickname of up to 60 characters.' });
       return;
     }
     if (typeof password !== 'string' || password.length > 1024 || !password.isWellFormed() || [...password].length < 12 ||
         (reserve && password !== confirmation)) {
-      res.status(reserve ? 400 : 401).json({ error: reserve ? 'Проверьте длину и совпадение паролей.' : invalid });
+      res.status(reserve ? 400 : 401).json({ error: reserve ? 'Check that your passwords match and contain at least 12 characters.' : invalid });
       return;
     }
     const record = !reserve && validNumber && db.prepare(

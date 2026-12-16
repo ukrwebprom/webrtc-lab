@@ -1,7 +1,7 @@
 export const categories = {
-  problem: 'Сообщить о проблеме',
-  suggestion: 'Предложить улучшение',
-  experience: 'Поделиться впечатлениями',
+  problem: 'Report a problem',
+  suggestion: 'Suggest an improvement',
+  experience: 'Share your experience',
 };
 
-export const statuses = { new: 'Новое', read: 'Прочитанное', processed: 'Обработанное' };
+export const statuses = { new: 'New', read: 'Read', processed: 'Processed' };

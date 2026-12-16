@@ -43,7 +43,7 @@ app.use(express.json({ limit: '24kb' }));
 // Parser errors may include fragments of the request body. Never log those for credentials.
 app.use(['/api/auth/reserve', '/api/auth/login', '/api/feedback', '/api/admin'], (error, req, res, next) => {
   if (error.type === 'entity.parse.failed' || error.type === 'entity.too.large') {
-    return res.status(error.status).json({ error: 'Некорректный запрос.' });
+    return res.status(error.status).json({ error: 'Invalid request.' });
   }
   next(error);
 });
@@ -118,9 +118,9 @@ app.use(['/admin', '/api/admin'], (req, res, next) => {
       owner.get(current.user.id, adminEmail)) return next();
   res.status(current ? 403 : 401);
   if (req.baseUrl === '/admin') {
-    return res.send('<meta charset="utf-8"><p>Доступ только для владельца. <a href="/">Войдите в Connect через Google</a> и вернитесь на эту страницу.</p>');
+    return res.send('<meta charset="utf-8"><p>Only the project owner can access this page. <a href="/">Sign in to Connect with Google</a> and return to this page.</p>');
   }
-  res.json({ error: 'Нет доступа' });
+  res.json({ error: 'Access denied' });
 });
 app.get('/admin', (req, res) => res.sendFile('index.html', { root: clientDist }));
 app.use('/api/admin/feedback', feedback.admin);

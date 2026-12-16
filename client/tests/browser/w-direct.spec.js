@@ -17,14 +17,14 @@ for (const from of [0, 4]) for (const to of [0, 5]) {
     const caller = await open(browser, from);
     try {
       if (from) {
-        await caller.getByLabel('Главное меню').click();
-        await caller.getByText('Позвонить по ID').click();
-      } else await caller.getByLabel('Ваше имя').fill('Мария');
-      await caller.getByLabel('Connect ID собеседника').fill(number.slice(0,4) + ' ' + number.slice(4));
-      await caller.getByText('Позвонить', { exact: true }).click();
+        await caller.getByLabel('Main menu').click();
+        await caller.getByText('Call by ID').click();
+      } else await caller.getByLabel('Your name').fill('Мария');
+      await caller.getByLabel('Connect ID to call').fill(number.slice(0,4) + ' ' + number.slice(4));
+      await caller.getByText('Call', { exact: true }).click();
       if (!from) {
         await expect(receiver.getByText('Мария', { exact: true })).toBeVisible();
-        await expect(receiver.getByText('Гость · ' + (await profile(caller)).connectId)).toBeVisible();
+        await expect(receiver.getByText('Guest · ' + (await profile(caller)).connectId)).toBeVisible();
       }
       await receiver.getByLabel('Accept', { exact: true }).click();
       await expect(caller.getByText('Connected', { exact: true })).toBeVisible({ timeout: 15000 });
@@ -38,35 +38,36 @@ test('fresh invitation, share, invalid number, self and explicit dial', async ({
   const host = await open(browser, 0);
   const number = (await profile(host)).connectId;
   await host.evaluate(() => { navigator.share = async data => { window.shared = data; }; });
-  await host.getByText('Отправить приглашение').click();
+  await host.getByText('Send an invitation').click();
+  expect(await host.evaluate(() => window.shared.text)).toBe('Call me on Connect. No sign-up or installation required.');
   expect(await host.evaluate(() => window.shared.url)).toBe('https://connect.pochtenique.com/call/' + number);
   const visitor = await open(browser, 0, '/call/' + number);
   try {
     await expect(visitor.getByText('Connect ID · ' + number)).toBeVisible();
-    await expect(visitor.getByText('Позвонить', { exact: true })).toBeDisabled();
+    await expect(visitor.getByText('Call', { exact: true })).toBeDisabled();
     await expect(visitor.getByRole('alert')).toHaveCount(0);
     await expect(host.getByText('Incoming call')).toHaveCount(0);
-    await visitor.getByLabel('Ваше имя').fill('Visitor');
-    await expect(visitor.getByText('Позвонить', { exact: true })).toBeEnabled();
-    await visitor.getByText('Позвонить', { exact: true }).click();
+    await visitor.getByLabel('Your name').fill('Visitor');
+    await expect(visitor.getByText('Call', { exact: true })).toBeEnabled();
+    await visitor.getByText('Call', { exact: true }).click();
     await host.getByLabel('Decline', { exact: true }).click();
-    await expect(visitor.getByText('Позвонить', { exact: true })).toBeEnabled();
+    await expect(visitor.getByText('Call', { exact: true })).toBeEnabled();
     await visitor.goto('/call/' + (await profile(visitor)).connectId);
-    await expect(visitor.getByText(/самому себе/)).toBeVisible();
+    await expect(visitor.getByText(/call yourself/)).toBeVisible();
     await visitor.goto('/call/99999999');
-    await expect(visitor.getByText(/Номер не найден/)).toBeVisible();
+    await expect(visitor.getByText(/Connect ID not found/)).toBeVisible();
     await visitor.goto('/call/not-valid');
-    await expect(visitor.getByText(/Номер не найден/)).toBeVisible();
+    await expect(visitor.getByText(/Connect ID not found/)).toBeVisible();
     await host.evaluate(() => fetch('/api/auth/logout', { method: 'POST' }));
     await visitor.goto('/call/' + number);
-    await expect(visitor.getByText(/срок приглашения истёк/)).toBeVisible();
-    await visitor.getByText('На главный экран Connect').click();
+    await expect(visitor.getByText(/the invitation has expired/)).toBeVisible();
+    await visitor.getByText('Back to Connect').click();
     await visitor.evaluate(() => {
       Object.defineProperty(navigator, 'share', { value: undefined });
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: value => { window.copied = value; } } });
     });
-    await visitor.getByText('Отправить приглашение').click();
-    await expect(visitor.getByText('Ссылка на звонок скопирована')).toBeVisible();
+    await visitor.getByText('Send an invitation').click();
+    await expect(visitor.getByText('Call link copied')).toBeVisible();
     expect(await visitor.evaluate(() => window.copied)).toBe('https://connect.pochtenique.com/call/' + (await profile(visitor)).connectId);
   } finally { await visitor.context().close(); await host.context().close(); }
 });

@@ -95,7 +95,7 @@ export function createPush({ auth, publicKey = '', privateKey = '', subject = ''
   const router = Router();
   router.use((req, res, next) => {
     const current = auth.session(req);
-    if (!current) return res.status(401).json({ error: 'Необходимо войти в аккаунт.' });
+    if (!current) return res.status(401).json({ error: 'Please sign in to continue.' });
     req.session = current;
     res.set('Cache-Control', 'no-store');
     next();
@@ -121,13 +121,13 @@ export function createPush({ auth, publicKey = '', privateKey = '', subject = ''
     res.json({ name: item.call.name, remaining: item.expiresAt - Date.now() });
   });
   router.post('/subscriptions', (req, res) => {
-    if (!enabled) return res.status(503).json({ error: 'Web Push не настроен на сервере.' });
-    if (req.body?.userId !== req.session.user.id) return res.status(409).json({ error: 'Аккаунт изменился. Включите уведомления повторно.' });
-    if (!subscribe(req.session, req.body)) return res.status(400).json({ error: 'Некорректная или неподдерживаемая push-подписка.' });
+    if (!enabled) return res.status(503).json({ error: 'Web Push is not configured on the server.' });
+    if (req.body?.userId !== req.session.user.id) return res.status(409).json({ error: 'Your account has changed. Enable notifications again.' });
+    if (!subscribe(req.session, req.body)) return res.status(400).json({ error: 'Invalid or unsupported notification subscription.' });
     res.status(204).end();
   });
   router.delete('/subscriptions', (req, res) => {
-    if (typeof req.body?.endpoint !== 'string') return res.status(400).json({ error: 'Некорректная подписка.' });
+    if (typeof req.body?.endpoint !== 'string') return res.status(400).json({ error: 'Invalid subscription.' });
     unsubscribe(req.session, req.body.endpoint);
     res.status(204).end();
   });

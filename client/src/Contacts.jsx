@@ -18,8 +18,8 @@ export const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((part
 export async function contactRequest(path, options = {}) {
   const response = await apiFetch(`/api/contacts${path}`, options);
   const body = response.status === 204 ? null : response.headers.get('content-type')?.includes('application/json') ? await response.json() : null;
-  if (response.status === 404 && !body && path.endsWith('/position')) throw new Error('Сервер не поддерживает сохранение расположения. Требуется обновление сервера.');
-  if (!response.ok) throw Object.assign(new Error(body?.error || 'Не удалось выполнить запрос.'), { desktop: body?.desktop });
+  if (response.status === 404 && !body && path.endsWith('/position')) throw new Error('Update the server to save your desktop layout.');
+  if (!response.ok) throw Object.assign(new Error(body?.error || 'Could not complete the request.'), { desktop: body?.desktop });
   return body;
 }
 
@@ -52,7 +52,7 @@ export function AddContactDialog({ onClose, contacts }) {
     if (pending) return;
     setResult(null);
     setError('');
-    if (!/^[1-9]\d{7}$/.test(connectId)) { setError('Введите восьмизначный Connect ID.'); return; }
+    if (!/^[1-9]\d{7}$/.test(connectId)) { setError('Enter an eight-digit Connect ID.'); return; }
     setPending(true);
     controller.current = new AbortController();
     try { setResult(await contactRequest(`/search?connectId=${connectId}`, { signal: controller.current.signal })); }
@@ -98,7 +98,7 @@ export function AddContactDialog({ onClose, contacts }) {
             <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
               <Box sx={{ fontWeight: 600 }}>{result.user.name}</Box>
               <Box sx={{ color: '#60646c', fontSize: 14 }}>{result.user.connectId}</Box>
-              {added && <Box role="status" sx={{ color: '#60646c', fontSize: 14 }}>Уже в контактах</Box>}
+              {added && <Box role="status" sx={{ color: '#60646c', fontSize: 14 }}>Already in contacts</Box>}
             </Box>
           </Box>
         )}

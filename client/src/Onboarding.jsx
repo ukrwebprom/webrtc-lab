@@ -23,12 +23,12 @@ window.addEventListener('appinstalled', () => {
 
 function instructions() {
   const ua = navigator.userAgent;
-  if (/Android/.test(ua)) return 'Откройте меню браузера и выберите «Установить приложение» или «Добавить на главный экран».';
-  if (/Edg\//.test(ua)) return 'В меню Edge откройте «Приложения» и выберите «Установить этот сайт как приложение».';
-  if (/Firefox\//.test(ua)) return 'Если в адресной строке Firefox нет кнопки установки, откройте Connect в Chrome или Edge.';
-  if (/Chrome|Chromium/.test(ua)) return 'В меню браузера откройте «Трансляция, сохранение и отправка» и выберите «Установить страницу как приложение».';
-  if (/Safari/.test(ua)) return 'В Safari выберите «Файл» → «Добавить в Dock».';
-  return 'Найдите установку приложения в меню браузера или откройте Connect в Chrome или Edge.';
+  if (/Android/.test(ua)) return 'Open the browser menu and select “Install app” or “Add to Home screen”.';
+  if (/Edg\//.test(ua)) return 'In the Edge menu, open “Apps” and select “Install this site as an app”.';
+  if (/Firefox\//.test(ua)) return 'If you don’t see an install button in the Firefox address bar, open Connect in Chrome or Edge.';
+  if (/Chrome|Chromium/.test(ua)) return 'In the browser menu, open “Cast, save, and share” and select “Install page as app”.';
+  if (/Safari/.test(ua)) return 'In Safari, choose File → Add to Dock.';
+  return 'Look for the install option in your browser menu or open Connect in Chrome or Edge.';
 }
 
 function Success({ children }) {
@@ -92,7 +92,7 @@ export function Onboarding({ user, settings, onClose, busy }) {
           try { localStorage.setItem(key, '1'); } catch {}
         }
       } catch {
-        if (active) setError('Не удалось проверить уведомления. Откройте настройки повторно.');
+        if (active) setError('Could not check notification settings. Reopen Settings to try again.');
       } finally { if (active) setChecking(false); }
     }
     if (settings) setChecking(true);
@@ -130,17 +130,17 @@ export function Onboarding({ user, settings, onClose, busy }) {
       else await enableNotifications(config, user.id);
       setEnabled(!enabled);
     } catch {
-      if (window.Notification?.permission !== 'denied') setError('Не удалось изменить уведомления. Повторите попытку.');
+      if (window.Notification?.permission !== 'denied') setError('Could not update notification settings. Please try again.');
     } finally {
       setPermission(window.Notification?.permission);
       setPending(false);
     }
   }
-  const hint = needsHome ? 'Доступно после установки приложения'
-    : !supported ? 'Этот браузер не поддерживает уведомления. Попробуйте другой браузер.'
-    : permission === 'denied' ? (ios ? 'В настройках устройства откройте «Уведомления» → Connect и разрешите уведомления.'
-      : 'Уведомления запрещены. В настройках сайта в браузере выберите «Уведомления» → «Разрешить».')
-    : !checking && !config?.enabled && !error ? 'Уведомления временно недоступны.' : '';
+  const hint = needsHome ? 'Available after you install the app'
+    : !supported ? 'This browser does not support notifications. Try another browser.'
+    : permission === 'denied' ? (ios ? 'In your device settings, go to Notifications → Connect and allow notifications.'
+      : 'Notifications are blocked. In your browser’s site settings, go to Notifications and select Allow.')
+    : !checking && !config?.enabled && !error ? 'Notifications are temporarily unavailable.' : '';
   const disabled = pending || checking || Boolean(hint) || !config?.enabled;
   return <Dialog open={open} onClose={close} aria-labelledby="setup-title"
     slotProps={{ paper: { sx: { width: 'calc(100% - 24px)', maxWidth: 440, m: 1.5, maxHeight: 'calc(100dvh - 24px)', bgcolor: '#fff', borderRadius: 3 } } }}>
@@ -150,31 +150,31 @@ export function Onboarding({ user, settings, onClose, busy }) {
         <img src="/connect.svg" width="122" alt="Connect" />
       </Box>}
       <Box component="h2" id="setup-title" sx={{ textAlign: 'center', my: 1, fontSize: 22 }}>
-        {welcome ? 'Всё готово!' : 'Настройки'}
+        {welcome ? 'You’re all set!' : 'Settings'}
       </Box>
-      {welcome && <Box component="p" sx={{ textAlign: 'center' }}>Настройте Connect, чтобы всегда оставаться на связи</Box>}
-      <Section title={welcome ? 'Установите Connect' : 'Установка приложения'} icon={<DevicesIcon />}>
-        {welcome && <p>Открывайте Connect одним нажатием прямо с домашнего экрана</p>}
-        {installed ? <Success>Приложение установлено</Success> : needsHome ? <>
+      {welcome && <Box component="p" sx={{ textAlign: 'center' }}>Set up Connect to stay in touch</Box>}
+      <Section title={welcome ? 'Install Connect' : 'App installation'} icon={<DevicesIcon />}>
+        {welcome && <p>Open Connect with one tap from your home screen.</p>}
+        {installed ? <Success>App installed</Success> : needsHome ? <>
           <Box component="ol" sx={{ pl: 2.5, my: 1, fontSize: 14 }}>
-            <li>Нажмите «Поделиться».</li><li>Выберите «На экран Домой».</li><li>Запустите Connect с домашнего экрана.</li>
+            <li>Tap Share.</li><li>Select Add to Home Screen.</li><li>Open Connect from your home screen.</li>
           </Box>
-          <p>Если пункта нет, откройте Connect в Safari.</p>
+          <p>If you don’t see this option, open Connect in Safari.</p>
         </> : <>
-          <Button variant="outlined" fullWidth onClick={install}>Установить приложение</Button>
+          <Button variant="outlined" fullWidth onClick={install}>Install app</Button>
           {manual && <Box role="status" sx={{ mt: 1, fontSize: 14 }}>{instructions()}</Box>}
         </>}
       </Section>
-      <Section title={welcome ? 'Включите уведомления' : 'Уведомления'} icon={<BellIcon />}
+      <Section title={welcome ? 'Enable notifications' : 'Notifications'} icon={<BellIcon />}
         control={!welcome && <Switch checked={enabled} disabled={disabled} onChange={toggle}
-          slotProps={{ input: { 'aria-label': 'Уведомления' } }} />}>
-        {welcome && <p>Получайте уведомления о входящих звонках, даже когда Connect закрыт</p>}
-        {enabled ? <Success>Уведомления включены</Success> : welcome &&
-          <Button fullWidth variant="outlined" disabled={disabled} onClick={toggle}>Разрешить уведомления</Button>}
+          slotProps={{ input: { 'aria-label': 'Notifications' } }} />}>
+        {welcome && <p>Get notified about incoming calls even when Connect is closed.</p>}
+        {enabled ? <Success>Notifications enabled</Success> : welcome &&
+          <Button fullWidth variant="outlined" disabled={disabled} onClick={toggle}>Allow notifications</Button>}
         {hint && <Box sx={{ mt: 1, fontSize: 14, color: 'text.secondary' }}>{hint}</Box>}
         {error && <Box role="alert" sx={{ mt: 1, fontSize: 14, color: 'error.main' }}>{error}</Box>}
       </Section>
-      <Button fullWidth variant="contained" disableElevation sx={{ mt: 3 }} onClick={close}>{welcome ? 'Продолжить' : 'Закрыть'}</Button>
+      <Button fullWidth variant="contained" disableElevation sx={{ mt: 3 }} onClick={close}>{welcome ? 'Continue' : 'Close'}</Button>
     </DialogContent>
   </Dialog>;
 }

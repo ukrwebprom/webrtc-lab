@@ -32,7 +32,8 @@ async function display({ deliveryId, type, callId, expiresAt }) {
   const current = await validate(data, true);
   if (!current) return;
   console.info('push.show', type, callId);
-  await self.registration.showNotification('Входящий звонок', {
+  await self.registration.showNotification('Incoming call', {
+    lang: 'en',
     body: 'Connect · ' + current.name,
     tag, data, icon: '/icons/connect.svg', renotify: false,
   });

@@ -129,6 +129,6 @@ test('microphone denial releases call reservation and disconnect cleans resource
   const { voice, socket } = setup(t, async () => { throw new DOMException('Denied', 'NotAllowedError'); });
   await voice.accept();
   assert.equal(voice.current, null);
-  assert.match(voice.state.message, /Доступ к микрофону запрещён/);
+  assert.match(voice.state.message, /Microphone access denied/);
   assert.ok(socket.sent.some(({ event }) => event === 'call:hangup'));
 });
