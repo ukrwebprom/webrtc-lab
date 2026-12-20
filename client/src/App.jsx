@@ -13,7 +13,8 @@ import SettingsIcon from '@mui/icons-material/SettingsOutlined';
 import FeedbackIcon from '@mui/icons-material/FeedbackOutlined';
 import { FeedbackDialog } from './FeedbackDialog.jsx';
 import { Onboarding } from './Onboarding.jsx';
-import { DirectCall, TestCallHint, invitation, share } from './DirectCall.jsx';
+import { DirectCall, invitation, share } from './DirectCall.jsx';
+import servicePortrait from './test-service.png';
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { apiFetch } from './network.js';
@@ -65,8 +66,14 @@ function GuestPanel({ user, notice, dial, authenticate, onShare }) {
       <div className="guest-dial">
         <DirectCall {...dial} nameInput={nameInput} />
         <Button sx={{ mt: 1 }} onClick={onShare}>Send an invitation</Button>
-        <TestCallHint />
       </div>
+      <aside className="guest-test-call">
+        <img src={servicePortrait} alt="" width="70" height="70" />
+        <div>
+          <strong>Want to try Connect?</strong>
+          Make a test call to <span>0000 0001</span>
+        </div>
+      </aside>
       <section className="guest-id" aria-label="Your temporary Connect ID">
         <div>Your temporary Connect ID</div>
         <Button className="guest-copy" color="inherit" aria-label="Copy Connect ID" onClick={async () => {
@@ -409,7 +416,7 @@ export default function App() {
         <audio ref={audioRef} autoPlay playsInline />
         <Dialog open={dialOpen} onClose={() => setDialOpen(false)} maxWidth="xs" fullWidth>
           <DialogTitle>Call by ID</DialogTitle>
-          <DialogContent><Box sx={{ pt: 1 }}><DirectCall {...dial} /><TestCallHint /></Box></DialogContent>
+          <DialogContent><Box sx={{ pt: 1 }}><DirectCall {...dial} /></Box></DialogContent>
         </Dialog>
         {invitation ? <Box sx={{ mx: 'auto', width: 'min(340px, 90%)', pt: '8vh' }}>
           <DirectCall {...dial} />

@@ -31,12 +31,6 @@ async function lookup(id) {
   return response.json();
 }
 
-export function TestCallHint() {
-  return <Box sx={{ mt: 1, fontSize: 13, lineHeight: 1.4, color: 'text.secondary', textAlign: 'center' }}>
-    Want to try Connect?<br />Make a test call to 0000 0001.
-  </Box>;
-}
-
 export function DirectCall({ user, disabled, start, guestDial, numberInput, nameInput }) {
   const guest = user.type === 'guest';
   const [name, setName] = useState(guest && !user.named ? '' : user.name);

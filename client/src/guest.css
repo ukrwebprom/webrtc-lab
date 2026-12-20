@@ -5,6 +5,7 @@
 @import '@fontsource/inter/latin-400.css';
 
 .guest-page {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -45,10 +46,43 @@
   justify-content: center;
   gap: clamp(32px, 4vw, 78px);
   width: 100%;
-  margin: clamp(36px, 7.3vh, 79px) 0 40px;
+  margin: clamp(36px, 7.3vh, 79px) 0 108px;
 }
 
 .guest-dial { width: min(340px, 90%); }
+
+.guest-test-call {
+  position: absolute;
+  bottom: 47px;
+  left: min(4.43vw, 85px);
+  display: flex;
+  align-items: center;
+  gap: 25px;
+  width: 410px;
+  min-height: 93px;
+  padding: 10px;
+  border: 1px solid #dadada;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: 0 4px 4px #00000040;
+  font: 400 16px/1.22 Montserrat, sans-serif;
+  text-align: left;
+}
+
+.guest-test-call strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 24px;
+  letter-spacing: -0.02em;
+  color: #79ccd0;
+}
+
+.guest-test-call span { font-size: 20px; white-space: nowrap; }
+
+@media (min-width: 900px) and (max-width: 1120px) {
+  .guest-test-call { bottom: 68px; left: 20px; }
+  .guest-actions { margin-bottom: 128px; }
+}
 
 .guest-id {
   width: 457px;
@@ -99,13 +133,28 @@
   line-height: 17px;
 }
 
+@media (min-width: 900px) and (max-height: 899px) {
+  .guest-page { padding-top: clamp(12px, 40vh - 268px, 90px); }
+  .guest-actions { margin: clamp(16px, 20vh - 124px, 56px) 0 96px; }
+  .guest-test-call { bottom: 39px; }
+  .guest-page footer { padding-bottom: 16px; }
+}
+
 @media (max-width: 899px) {
   .guest-page { padding-top: clamp(32px, 16vw, 65px); }
   .guest-intro h1 { font-size: min(12vw, 48px); }
   .guest-intro h1 span { margin-top: -0.2em; font-size: 0.667em; }
   .guest-intro p { margin-top: 12px; font-size: 20px; line-height: 24px; }
   .guest-intro p span { display: block; }
-  .guest-actions { flex-direction: column; margin: 31px 0 0; gap: 41px; }
+  .guest-actions { flex-direction: column; margin: 31px 0 0; gap: 24px; }
+  .guest-test-call {
+    position: static;
+    width: min(90%, 410px);
+    gap: min(4vw, 25px);
+    font-size: min(3.5vw, 16px);
+  }
+  .guest-test-call strong { font-size: min(5.15vw, 24px); }
+  .guest-test-call span { font-size: min(4.35vw, 20px); }
   .guest-id { width: 100%; min-height: 298px; padding-top: 40px; border-radius: 0; }
   .guest-id .guest-copy { margin-top: 5px; }
   .guest-id p { margin: 5px auto 19px; }
