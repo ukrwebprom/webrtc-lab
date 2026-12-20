@@ -1,0 +1,114 @@
+@import '@fontsource/montserrat/latin-400.css';
+@import '@fontsource/montserrat/latin-400-italic.css';
+@import '@fontsource/montserrat/latin-500.css';
+@import '@fontsource/montserrat/latin-700.css';
+@import '@fontsource/inter/latin-400.css';
+
+.guest-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: calc(100dvh - 49px);
+  padding-top: clamp(48px, 11vh, 119px);
+  color: #000;
+  text-align: center;
+}
+
+.guest-intro, .guest-id, .guest-page footer {
+  font-family: Montserrat, sans-serif;
+}
+
+.guest-intro h1 {
+  margin: 0;
+  font-size: clamp(48px, min(11vw, 12vh), 128px);
+  line-height: 1.22;
+  color: #77cdd0;
+  text-transform: uppercase;
+}
+
+.guest-intro h1 span {
+  display: block;
+  margin-top: -0.35em;
+  font-size: 0.672em;
+}
+
+.guest-intro p {
+  margin: 5px 0 0;
+  color: inherit;
+  font-size: clamp(18px, min(3.3vw, 3.5vh), 32px);
+  line-height: 1.22;
+}
+
+.guest-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(32px, 4vw, 78px);
+  width: 100%;
+  margin: clamp(36px, 7.3vh, 79px) 0 40px;
+}
+
+.guest-dial { width: min(340px, 90%); }
+
+.guest-id {
+  width: 457px;
+  min-height: 303px;
+  padding: 48px 16px 32px;
+  background: #79ccd0;
+  border-radius: 11px;
+  font-size: 12px;
+  line-height: 15px;
+}
+
+.guest-id > div { font-family: Inter, sans-serif; }
+
+.guest-id .guest-copy {
+  gap: 14px;
+  padding: 0 8px;
+  font: 400 40px/49px Montserrat, sans-serif;
+  letter-spacing: normal;
+  color: #fff;
+}
+
+.guest-id p {
+  max-width: 304px;
+  margin: 13px auto 21px;
+  color: inherit;
+  font-style: italic;
+}
+
+.guest-id .guest-claim {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 241px;
+  min-height: 48px;
+  border-radius: 4px;
+  background: white;
+  color: #79ccd0;
+  font: 500 14px/1.25 Montserrat, sans-serif;
+  text-transform: uppercase;
+}
+
+.guest-id .guest-claim:is(:hover, :focus-visible) { color: #11676b; }
+
+.guest-page footer {
+  margin-top: auto;
+  padding-bottom: 39px;
+  font-size: 14px;
+  line-height: 17px;
+}
+
+@media (max-width: 899px) {
+  .guest-page { padding-top: clamp(32px, 16vw, 65px); }
+  .guest-intro h1 { font-size: min(12vw, 48px); }
+  .guest-intro h1 span { margin-top: -0.2em; font-size: 0.667em; }
+  .guest-intro p { margin-top: 12px; font-size: 20px; line-height: 24px; }
+  .guest-intro p span { display: block; }
+  .guest-actions { flex-direction: column; margin: 31px 0 0; gap: 41px; }
+  .guest-id { width: 100%; min-height: 298px; padding-top: 40px; border-radius: 0; }
+  .guest-id .guest-copy { margin-top: 5px; }
+  .guest-id p { margin: 5px auto 19px; }
+  .guest-id .guest-claim { width: min(94%, 347px); min-height: 38px; }
+  .guest-page footer { padding: 21px 0; }
+}

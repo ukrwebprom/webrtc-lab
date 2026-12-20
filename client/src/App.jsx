@@ -31,6 +31,8 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
+import guestCopy from './guest-copy.svg';
+import './guest.css';
 import { ReserveIdDialog, ReservedDialog, PasswordLogin } from './ReserveIdDialog.jsx';
 import SvgIcon from '@mui/material/SvgIcon';
 import Snackbar from '@mui/material/Snackbar';
@@ -54,26 +56,33 @@ function GuestPanel({ user, notice, dial, authenticate, onShare }) {
   const nameInput = useRef(null);
   const [initialName, setInitialName] = useState(null);
   const formattedId = user.connectId.slice(0, 4) + ' ' + user.connectId.slice(4);
-  return <Box sx={{ mx: 'auto', width: 'min(340px, 90%)', pt: '10vh', textAlign: 'center' }}>
-    <Box sx={{ color: '#60646c' }}>Temporary Connect ID</Box>
-    <Button aria-label="Copy Connect ID" sx={{ fontSize: 28, letterSpacing: 2, mb: 2 }}
-      onClick={async () => {
-        try { await navigator.clipboard.writeText(user.connectId); notice('Connect ID copied'); }
-        catch { notice('Could not copy the Connect ID.'); }
-      }}>{formattedId}
-      <SvgIcon sx={{ ml: 1 }}><path d="M16 1H4v14h2V3h10V1zm4 4H8v18h12V5zm-2 2v14h-8V7z" /></SvgIcon>
-    </Button>
-    <DirectCall {...dial} nameInput={nameInput} />
-    <Button sx={{ mt: 1 }} onClick={onShare}>Send an invitation</Button>
-    <Box sx={{ mt: '32px' }}>
-      <Link href="#reserve-id" underline="always" aria-haspopup="dialog" onClick={event => {
-        event.preventDefault();
-        setInitialName(nameInput.current?.value ?? '');
-      }}>Claim your Connect ID</Link>
-    </Box>
+  return <div className="guest-page">
+    <div className="guest-intro">
+      <h1>Voice calls <span>in your browser</span></h1>
+      <p>No registration. <span>No phone number.</span> No app required.</p>
+    </div>
+    <div className="guest-actions">
+      <div className="guest-dial">
+        <DirectCall {...dial} nameInput={nameInput} />
+        <Button sx={{ mt: 1 }} onClick={onShare}>Send an invitation</Button>
+      </div>
+      <section className="guest-id" aria-label="Your temporary Connect ID">
+        <div>Your temporary Connect ID</div>
+        <Button className="guest-copy" color="inherit" aria-label="Copy Connect ID" onClick={async () => {
+          try { await navigator.clipboard.writeText(user.connectId); notice('Connect ID copied'); }
+          catch { notice('Could not copy the Connect ID.'); }
+        }}>{formattedId}<img src={guestCopy} alt="" /></Button>
+        <p>Make this Connect ID yours permanently. No phone number or email required.</p>
+        <Link className="guest-claim" href="#reserve-id" underline="none" aria-haspopup="dialog" onClick={event => {
+          event.preventDefault();
+          setInitialName(nameInput.current?.value ?? '');
+        }}>Claim your Connect ID</Link>
+      </section>
+    </div>
+    <footer>made by <strong>Hot Nachos</strong></footer>
     {initialName !== null && <ReserveIdDialog formattedId={formattedId} initialName={initialName} authenticate={authenticate}
       onClose={() => setInitialName(null)} />}
-  </Box>;
+  </div>;
 }
 
 export default function App() {
