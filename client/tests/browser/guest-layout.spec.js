@@ -17,11 +17,20 @@ test('guest landing page adapts without losing form input', async ({ page }) => 
     const panel = await hint.boundingBox();
     if (width < 900) {
       expect(card.width).toBe(width);
-      expect(panel.y).toBeGreaterThan(form.y + form.height);
-      expect(card.y).toBeGreaterThan(panel.y + panel.height);
+      expect(panel.width).toBeCloseTo(Math.min(width * 0.9, 410), 1);
+      expect(panel.height).toBe(93);
+      expect(form.y).toBeGreaterThan(panel.y + panel.height);
+      expect(card.y).toBeGreaterThan(form.y + form.height);
     } else {
       expect(card.x).toBeGreaterThan(form.x + form.width);
-      expect(panel.x).toBeLessThan(form.x);
+      const footer = await page.locator('.guest-page footer').boundingBox();
+      expect(panel.x + panel.width / 2).toBeCloseTo(width / 2, 1);
+      const above = panel.y - card.y - card.height;
+      const below = footer.y - panel.y - panel.height;
+      expect(above).toBeGreaterThanOrEqual(16);
+      expect(below).toBeCloseTo(above, 1);
+      await expect(hint.locator('strong')).toHaveCSS('font-size', '17px');
+      await expect(hint.locator('span')).toHaveCSS('font-size', '16px');
       expect(panel.y).toBeGreaterThan(card.y + card.height);
       expect(panel.width).toBe(410);
       expect(panel.height).toBe(93);

@@ -63,10 +63,6 @@ function GuestPanel({ user, notice, dial, authenticate, onShare }) {
       <p>No registration. <span>No phone number.</span> No app required.</p>
     </div>
     <div className="guest-actions">
-      <div className="guest-dial">
-        <DirectCall {...dial} nameInput={nameInput} />
-        <Button sx={{ mt: 1 }} onClick={onShare}>Send an invitation</Button>
-      </div>
       <aside className="guest-test-call">
         <img src={servicePortrait} alt="" width="70" height="70" />
         <div>
@@ -74,6 +70,10 @@ function GuestPanel({ user, notice, dial, authenticate, onShare }) {
           Make a test call to <span>0000 0001</span>
         </div>
       </aside>
+      <div className="guest-dial">
+        <DirectCall {...dial} nameInput={nameInput} />
+        <Button sx={{ mt: 1 }} onClick={onShare}>Send an invitation</Button>
+      </div>
       <section className="guest-id" aria-label="Your temporary Connect ID">
         <div>Your temporary Connect ID</div>
         <Button className="guest-copy" color="inherit" aria-label="Copy Connect ID" onClick={async () => {
