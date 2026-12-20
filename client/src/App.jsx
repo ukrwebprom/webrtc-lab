@@ -64,7 +64,7 @@ function GuestPanel({ user, notice, dial, authenticate, onShare }) {
     </div>
     <div className="guest-actions">
       <aside className="guest-test-call">
-        <img src={servicePortrait} alt="" width="70" height="70" />
+        <img src={servicePortrait} alt="" width="50" height="50" />
         <div>
           <strong>Want to try Connect?</strong>
           Make a test call to <span>0000 0001</span>
