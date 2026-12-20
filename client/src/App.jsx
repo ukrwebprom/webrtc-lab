@@ -332,7 +332,7 @@ export default function App() {
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
             {guest ? <Button variant="contained" disableElevation sx={{ whiteSpace: 'nowrap', textTransform: 'none' }}
-              onClick={() => { setLoginError(''); setSignup(true); }}>Sign Up</Button> :
+              onClick={() => { setLoginError(''); setSignup(true); }}>Sign In</Button> :
               <IconButton id="profile-trigger" aria-label="Account menu" aria-haspopup="menu" aria-expanded={personal}
                 onClick={event => setMenuAnchor(event.currentTarget)} sx={{ width: 44, height: 44 }}>
                 <Avatar variant="rounded" src={user.avatarUrl || undefined} alt={user.name}
@@ -388,11 +388,12 @@ export default function App() {
       {feedbackOpen && <FeedbackDialog onClose={() => setFeedbackOpen(false)} notice={setPushNotice} />}
       {reserved && <ReservedDialog id={user.connectId} onContinue={() => setReserved(false)} />}
       {!guest && !reserved && <Onboarding key={'setup-' + user.id} user={user} busy={call.busy} settings={settings} onClose={() => setSettings(false)} />}
-      {guest && <Dialog open={signup} onClose={() => setSignup(false)} maxWidth="xs" aria-labelledby="signup-title">
-        <DialogTitle id="signup-title">Sign Up</DialogTitle>
+      {guest && <Dialog open={signup} onClose={() => setSignup(false)} fullWidth maxWidth="xs" aria-labelledby="signup-title">
+        <DialogTitle id="signup-title">Sign In</DialogTitle>
         <DialogContent>
           <PasswordLogin authenticate={authenticate} />
-          <p>Sign up with Google to get a permanent Connect ID and save contacts. Already have a Google account linked to Connect? Use the same button to sign in.</p>
+          <Divider sx={{ my: 2, color: 'text.secondary' }}>or</Divider>
+          {clientId && <Box component="p" sx={{ mt: 0, mb: 2, textAlign: 'center' }}>You can also sign in with Google.</Box>}
           <Box ref={setGoogleButton} sx={{ display: 'flex', justifyContent: 'center' }} />
           {!clientId && <p>Google sign-in is currently unavailable.</p>}
           {loginError && <p className="error" role="alert">{loginError}</p>}

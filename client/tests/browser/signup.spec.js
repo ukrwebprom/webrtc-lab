@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 for (const width of [320, 390, 1440]) {
-  test('guest sign up and call form at ' + width, async ({ page }) => {
+  test('guest sign in and call form at ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 320 ? 568 : 900 });
     await page.route('**/api/auth/config', route => route.fulfill({ json: { clientId: 'test' } }));
     await page.addInitScript(() => {
@@ -14,9 +14,13 @@ for (const width of [320, 390, 1440]) {
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.locator('header[data-connected="true"]')).toBeVisible();
-    const signup = page.getByRole('button', { name: 'Sign Up' });
+    const signup = page.getByRole('button', { name: 'Sign In' });
     await expect(signup).toBeInViewport({ ratio: 1 });
-    await expect(page.getByText('Send an invitation')).toBeInViewport({ ratio: 1 });
+    const invitation = page.getByText('Send an invitation');
+    await expect(invitation).toBeInViewport();
+    // The test-call portrait above the form extends the page on short phones.
+    if (width === 320) await invitation.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await expect(invitation).toBeInViewport({ ratio: 1 });
     await expect(page.getByText('Call', { exact: true })).toHaveCSS('background-color', 'rgb(216, 241, 240)');
     await expect(signup).toHaveCSS('color', 'rgb(23, 45, 54)');
     await expect(page.getByText('Send an invitation')).toHaveCSS('color', 'rgb(17, 103, 107)');
@@ -50,8 +54,12 @@ for (const width of [320, 390, 1440]) {
     for (const key of ['Escape', 'Close']) {
       await signup.click();
       const dialog = page.getByRole('dialog');
-      await expect(dialog.getByText('Sign in with Google')).toBeInViewport();
-      await expect(dialog.getByText(/permanent Connect ID/)).toBeVisible();
+      await expect(dialog.getByRole('button', { name: 'Sign in with Google' })).toBeInViewport();
+      await expect(dialog).toHaveAccessibleName('Sign In');
+      await expect(dialog.getByText('or', { exact: true })).toBeVisible();
+      await expect(dialog.getByText('You can also sign in with Google.', { exact: true })).toBeVisible();
+      await expect(dialog.getByText(/permanent Connect ID/)).toHaveCount(0);
+      expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       if (key === 'Escape') await page.keyboard.press(key);
       else await dialog.getByText(key).click();
       await expect(dialog).toHaveCount(0);
@@ -94,7 +102,7 @@ test('reserve the current ID, onboarding, second device, sign out and sign in', 
     await expect(p.getByText(id, { exact: true })).toBeVisible();
   };
   const login = async p => {
-    await p.getByText('Sign Up', { exact: true }).click();
+    await p.getByText('Sign In', { exact: true }).click();
     await p.locator('input[name="connectId"]').fill(id);
     await p.locator('input[name="password"]').fill(password);
     await p.getByRole('button', { name: 'Sign in', exact: true }).click();

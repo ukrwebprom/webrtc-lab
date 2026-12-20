@@ -87,7 +87,7 @@ test('worker registers without prompting; explicit enable, denial, push receptio
     await page.getByText('Continue').click();
     await page.getByRole('button', { name: 'Account menu' }).click();
     await page.getByRole('menuitem', { name: 'Sign out' }).click();
-    await expect(page.getByRole('button', { name: 'Sign Up' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('test:unsubscribed'))).toBe('3');
   } finally { await context.close(); }
 });

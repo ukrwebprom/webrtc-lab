@@ -22,7 +22,7 @@ test('first Google login, dismissed installation, reload, account and browser is
     } } };
   });
   await page.goto('/');
-  await page.getByText('Sign Up').click();
+  await page.getByText('Sign In').click();
   await expect(welcome(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Google' }).click();
   await expect(welcome(page)).toBeVisible();
