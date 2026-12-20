@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { displayName } from './test-service.js';
 
 export function createMissedCalls({ auth, io }) {
   const { db } = auth;
@@ -17,7 +18,7 @@ export function createMissedCalls({ auth, io }) {
       calls: db.prepare(`SELECT missed_calls.*, users.display_name, users.avatar_url FROM missed_calls
         JOIN users ON users.id = caller_id WHERE recipient_id = ? ORDER BY missed_calls.id DESC`).all(id)
         .map((row) => ({ id: row.id, callId: row.call_id, callerId: row.caller_id, recipientId: row.recipient_id,
-          createdAt: row.created_at, name: row.display_name, avatarUrl: row.avatar_url })) };
+          createdAt: row.created_at, name: displayName(row.display_name), avatarUrl: row.avatar_url })) };
   }
   function broadcast(id) {
     const data = snapshot(id);

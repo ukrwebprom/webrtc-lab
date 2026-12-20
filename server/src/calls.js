@@ -1,6 +1,11 @@
+import { testService } from './test-service.js';
+
 // Call reservations are synchronous: even simultaneous requests cannot double-book a user.
 export function registerCalls(io, users, missed, activeCalls = new Set(), recipient, push, statistics) {
   const calls = new Map();
+  const tests = new Set();
+  let testWindow = { until: 0, starts: 0 };
+  let bot;
   const attempts = new Map();
   const sessions = new Map();
   const busy = new Map();
@@ -42,12 +47,14 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
     } else if (!targets.length) end(call, 'peer-disconnected');
   }
   function dismiss(call) {
+    if (call.test) return;
     for (const [id, user] of users) {
       if (user.userId && user.userId === call.calleeUserId) io.to(id).emit('call:dismiss', { callId: call.id });
     }
   }
 
   function end(call, reason, outcome = reason) {
+    if (call.phase === 'ended') return;
     statistics?.call('end', call, outcome);
     clearTimeout(call.timer);
     calls.delete(call.id);
@@ -55,16 +62,23 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
     const unanswered = call.phase === 'ringing';
     call.phase = 'ended';
     dismiss(call);
-    if (unanswered && reason !== 'declined') missed?.record(call.id, call.callerUserId, call.calleeUserId, call.createdAt);
+    if (call.test) {
+      tests.delete(call);
+      bot?.emit('call:ended', { callId: call.id, reason });
+      call.offers.clear();
+    } else if (unanswered && reason !== 'declined') {
+      missed?.record(call.id, call.callerUserId, call.calleeUserId, call.createdAt);
+    }
     byUser.delete(call.callerUserId);
-    byUser.delete(call.calleeUserId);
+    if (!call.test) byUser.delete(call.calleeUserId);
     for (const id of [call.caller, ...call.offers]) {
       release(id);
       io.to(id).emit('call:ended', { callId: call.id, reason });
     }
   }
 
-  return (socket) => {
+  return (socket, service = false) => {
+    if (service) bot = socket;
     sessions.set(socket.id, socket.data?.sessionHash || socket.id);
     const userId = users.get(socket.id)?.userId;
     visible.set(socket.id, socket.handshake?.auth?.visible !== false);
@@ -86,15 +100,16 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
       }
       resume();
     });
-    resume();
+    if (!service) resume();
     const on = (event, handler) => socket.on(event, (payload) => {
       if (payload && typeof payload === 'object') handler(payload);
     });
     const ownCall = (callId) => {
       const call = calls.get(callId);
+      if (service) return socket === bot && call?.test ? call : null;
       return call && busy.get(socket.id) === callId ? call : null;
     };
-    socket.on('call:check', (data, reply) => {
+    if (!service) socket.on('call:check', (data, reply) => {
       if (typeof reply !== 'function') return;
       const call = ownCall(data?.callId);
       const remaining = call?.offers.has(socket.id) && call.phase === 'ringing'
@@ -105,7 +120,16 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
       }
       reply(remaining);
     });
-    on('call:start', ({ callId, targetId, targetUserId, targetConnectId }) => {
+    function reserve(call) {
+      calls.set(call.id, call);
+      busy.set(socket.id, call.id);
+      if (call.callerUserId) byUser.set(call.callerUserId, call);
+      if (call.calleeUserId) byUser.set(call.calleeUserId, call);
+      activeCalls.add(sessions.get(socket.id));
+      call.timer = setTimeout(() => end(call, 'timeout'), 30000);
+      log('call.ringing', call.id);
+    }
+    if (!service) on('call:start', ({ callId, targetId, targetUserId, targetConnectId }) => {
       if (typeof callId !== 'string' || !callId || callId.length > 100) return;
       const reject = (reason) => socket.emit('call:ended', { callId, reason });
       if (busy.get(socket.id) === callId) return;
@@ -124,6 +148,23 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
       if (caller?.type === 'guest' && !socket.data.user.named) return reject('name');
       if (targetConnectId !== undefined) {
         const target = recipient(targetConnectId);
+        if (target === testService) {
+          if (byUser.has(callerUserId) || activeCalls.has(sessions.get(socket.id))) return reject('busy');
+          entry.tests = (entry.tests || 0) + 1;
+          if (entry.tests > 3) return reject('limited');
+          const call = { id: callId, test: true, caller: socket.id, callerUserId, createdAt: now,
+            phase: 'ringing', expiresAt: now + 30000, offers: new Set(), signalCount: 0 };
+          statistics?.call('start', call);
+          if (!bot) return reject('unavailable');
+          if (tests.size >= 4) return reject('busy');
+          if (testWindow.until <= now) testWindow = { until: now + 60000, starts: 0 };
+          if (++testWindow.starts > 24) return reject('limited');
+          reserve(call);
+          tests.add(call);
+          call.offers.add(bot.id);
+          bot.emit('call:incoming', { callId });
+          return;
+        }
         if (!target || target.id === callerUserId) return reject('invalid');
         targetUserId = target.id;
       }
@@ -148,14 +189,8 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
       }
       const call = { id: callId, caller: socket.id, targetId, offers: new Set(), confirmed: new Set(),
         foreground: new Set(), name: caller.name, phase: 'ringing', callerUserId, calleeUserId, createdAt: now, expiresAt: now + 30000 };
-      calls.set(callId, call);
+      reserve(call);
       statistics?.call('start', call);
-      busy.set(socket.id, callId);
-      if (callerUserId) byUser.set(callerUserId, call);
-      if (calleeUserId) byUser.set(calleeUserId, call);
-      activeCalls.add(sessions.get(call.caller));
-      call.timer = setTimeout(() => end(call, 'timeout'), 30000);
-      log('call.ringing', callId);
       route(call);
     });
     function selectRecipient(callId) {
@@ -181,6 +216,7 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
       const call = ownCall(callId);
       if (!call || call.callee !== socket.id || call.phase !== 'answering') return;
       clearTimeout(call.timer);
+      if (call.test) call.timer = setTimeout(() => end(call, 'timeout'), 90000);
       call.phase = 'accepted';
       log('call.accept', callId);
       io.to(call.caller).emit('call:accepted', { callId });
@@ -211,9 +247,18 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
         } else return;
       } else if (!candidate || typeof candidate.candidate !== 'string' || candidate.candidate.length > 4096) return;
       const peerId = socket.id === call.caller ? call.callee : call.caller;
+      if (call.test && !service) {
+        if (++call.signalCount > 64) return end(call, 'limited');
+        bot.emit('call:signal', { callId, description, candidate });
+        return;
+      }
       io.to(peerId).emit('call:signal', { callId, description, candidate });
     });
     socket.on('disconnect', () => {
+      if (service) {
+        bot = undefined;
+        for (const test of tests) end(test, 'peer-disconnected');
+      }
       const call = ownCall(busy.get(socket.id));
       visible.delete(socket.id);
       if (call?.phase === 'ringing' && call.offers.delete(socket.id)) {

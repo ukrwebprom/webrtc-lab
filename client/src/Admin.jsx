@@ -96,6 +96,9 @@ function Dashboard({ data }) {
       'Total call duration': duration(t.durationMs),
       'Average connection time': number(t.setupMs / (t.connected || 1) / 1000) + ' s',
     }} />
+    <Cards title="Connect Test Service" values={{
+      'Test call attempts': t.testAttempts, 'Test connections': t.testConnected,
+    }} />
     <section>
       <h2>Daily trends</h2>
       <div className="admin-charts">

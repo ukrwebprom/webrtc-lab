@@ -5,7 +5,7 @@ import { apiFetch } from './network.js';
 export const invitation = /^\/call(?:\/|$)/.test(location.pathname);
 const number = location.pathname.split('/').slice(2).join('/').replace(/\/$/, '');
 const invalid = 'Connect ID not found or the invitation has expired.';
-const validId = id => /^[1-9]\d{7}$/.test(id);
+const validId = id => id === '00000001' || /^[1-9]\d{7}$/.test(id);
 
 export async function share(user, publicBaseUrl, notice) {
   const base = publicBaseUrl || (import.meta.env.DEV && (import.meta.env.VITE_API_URL || location.origin));
@@ -29,6 +29,12 @@ async function lookup(id) {
   if (response.status === 404) throw new Error(invalid);
   if (!response.ok) throw new Error('Could not verify this Connect ID.');
   return response.json();
+}
+
+export function TestCallHint() {
+  return <Box sx={{ mt: 1, fontSize: 13, lineHeight: 1.4, color: 'text.secondary', textAlign: 'center' }}>
+    Want to try Connect?<br />Make a test call to 0000 0001.
+  </Box>;
 }
 
 export function DirectCall({ user, disabled, start, guestDial, numberInput, nameInput }) {

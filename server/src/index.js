@@ -12,6 +12,7 @@ import { createPush } from './push.js';
 import { adminEmail, createStatistics } from './statistics.js';
 import { createFeedback } from './feedback.js';
 import { publicOrigin } from './public-url.js';
+import { attachTestService, displayName, testService } from './test-service.js';
 
 // Environment variables (including systemd's EnvironmentFile) take precedence.
 const production = process.env.NODE_ENV === 'production';
@@ -35,10 +36,12 @@ const lookup = auth.db.prepare(`SELECT id, connect_id, display_name, avatar_url 
   (SELECT 1 FROM sessions WHERE user_id = users.id AND expires_at > ?))`);
 function recipient(value) {
   const number = typeof value === 'string' ? value.replace(/\s/g, '') : '';
+  if (number === testService.connect_id) return testService;
   return /^[1-9]\d{7}$/.test(number) && lookup.get(Number(number), Date.now());
 }
 const statistics = createStatistics(auth.db, users);
 const registerCallHandlers = registerCalls(io, users, missed, auth.activeCalls, recipient, push, statistics);
+attachTestService(io, process.env.CONNECT_BOT_TOKEN, registerCallHandlers);
 const presence = createPresence(users, () => contacts.broadcast());
 const contacts = createContacts({ auth, io, users, presence });
 app.use(express.json({ limit: '24kb' }));
@@ -67,7 +70,7 @@ app.get('/api/call/:number', (req, res) => {
   const target = recipient(req.params.number);
   if (!target) return res.sendStatus(404);
   if (target.id === id) return res.sendStatus(409);
-  res.json({ connectId: String(target.connect_id), name: target.display_name, avatarUrl: target.avatar_url });
+  res.json({ connectId: String(target.connect_id), name: target === testService ? target.display_name : displayName(target.display_name), avatarUrl: target.avatar_url });
 });
 function cleanupGuests() {
   for (const [id, entry] of searches) if (entry.until <= Date.now()) searches.delete(id);
@@ -102,7 +105,7 @@ app.post('/api/auth/name', (req, res) => {
   const display = name.trim() || 'Guest';
   auth.db.prepare('UPDATE sessions SET guest_named = ? WHERE token_hash = ?').run(name.trim() ? 1 : 0, current.tokenHash);
   auth.db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(display, current.user.id);
-  for (const peer of users.values()) if (peer.userId === current.user.id) peer.name = display;
+  for (const peer of users.values()) if (peer.userId === current.user.id) peer.name = displayName(display);
   contacts.broadcast();
   auth.bootstrap(req, res);
 });

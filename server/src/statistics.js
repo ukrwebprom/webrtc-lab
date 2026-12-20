@@ -4,7 +4,8 @@ const day = time => calendar.format(time);
 const shift = (date, days) => new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10);
 const periods = { today: 1, yesterday: 1, week: 7, month: 30, all: 0 };
 const metrics = ['accounts', 'guests', 'reserved', 'active', 'attempts', 'accepted', 'connected',
-  'missed', 'declined', 'cancelled', 'failed', 'completed', 'durationMs', 'setupMs'];
+  'missed', 'declined', 'cancelled', 'failed', 'completed', 'durationMs', 'setupMs',
+  'testAttempts', 'testConnected'];
 
 export function createStatistics(db, users, clock = Date.now) {
   // Only this connection runs these triggers. There is no history of individual registrations.
@@ -29,6 +30,12 @@ export function createStatistics(db, users, clock = Date.now) {
         AND OLD.created_at >= (SELECT started FROM stats_config)
         AND day=stats_day(OLD.created_at);
     END;`);
+  const columns = db.prepare('PRAGMA table_info(stats_daily)').all();
+  for (const key of ['testAttempts', 'testConnected']) {
+    if (!columns.some(column => column.name === key)) {
+      db.exec(`ALTER TABLE stats_daily ADD COLUMN ${key} INTEGER NOT NULL DEFAULT 0`);
+    }
+  }
   db.prepare('INSERT OR IGNORE INTO stats_config VALUES (1, ?)').run(new Date(clock()).toISOString());
   const started = db.prepare('SELECT started FROM stats_config').get().started;
   const increment = new Map();
@@ -79,6 +86,14 @@ export function createStatistics(db, users, clock = Date.now) {
   function callEvent(event, call, reason) {
     const date = day(call.createdAt);
     const now = clock();
+    if (call.test) {
+      if (event === 'start') add(date, { testAttempts: 1 });
+      if (event === 'connected' && call.connectedAt == null) {
+        call.connectedAt = now;
+        add(date, { testConnected: 1 });
+      }
+      return;
+    }
     if (event === 'start') add(date, { attempts: 1 });
     if (event === 'missed') add(date, { attempts: 1, missed: 1 });
     if (event === 'accept') {

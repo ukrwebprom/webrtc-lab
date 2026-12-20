@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomInt, createHash } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { passwordAuth } from './passwords.js';
+import { displayName } from './test-service.js';
 
 const lifetime = 30 * 24 * 60 * 60 * 1000;
 const hash = (value) => createHash('sha256').update(value).digest('hex');
@@ -61,7 +62,7 @@ export function createAuth({ dbPath, clientId, verifyToken, secure = false, test
   }
   const google = new OAuth2Client(clientId);
   const verify = verifyToken || (async (token) => (await google.verifyIdToken({ idToken: token, audience: clientId })).getPayload());
-  const publicUser = (row) => row && ({ id: row.id, connectId: String(row.connect_id), name: row.display_name, avatarUrl: row.avatar_url });
+  const publicUser = (row) => row && ({ id: row.id, connectId: String(row.connect_id), name: displayName(row.display_name), avatarUrl: row.avatar_url });
   const day = 86400000;
   const activeCalls = new Set();
   db.exec("CREATE INDEX IF NOT EXISTS session_users ON sessions(user_id)");
