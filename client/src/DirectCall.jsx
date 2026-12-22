@@ -85,7 +85,7 @@ export function DirectCall({ user, disabled, start, guestDial, numberInput, name
   return <Box component="form" onSubmit={event => { event.preventDefault(); dial(); }} sx={{
     display: 'grid', textAlign: 'center', overflowWrap: 'anywhere', gap: inline ? 1.5 : 2,
     ...(inline && {
-      gridTemplateColumns: 'minmax(0, 1fr) auto', width: { xs: '100%', sm: 352 },
+      gridTemplateColumns: 'minmax(0, 1fr) auto', width: { xs: '100%', sm: 352 }, mx: 'auto',
       px: { xs: 2, sm: 3 }, pt: 2,
     }),
   }}>

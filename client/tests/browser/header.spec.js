@@ -21,7 +21,8 @@ for (const width of [320, 1280]) {
       const action = await call.boundingBox();
       expect(action.x).toBeGreaterThanOrEqual(field.x + field.width);
       expect(action.y).toBeCloseTo(field.y);
-      expect(action.x + action.width).toBe(width === 320 ? 304 : 328);
+      expect((field.x + action.x + action.width) / 2).toBeCloseTo(width / 2);
+      expect(action.x + action.width - field.x).toBe(width === 320 ? width - 32 : 304);
       for (const number of ['0000 0001', '10000005']) {
         await input.fill(number);
         await expect(call).toBeEnabled();
