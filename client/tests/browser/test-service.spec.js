@@ -35,10 +35,7 @@ test('test service authenticates, streams to guest and account, and ends indepen
     }
     const before = await stats();
     const call = async p => {
-      if (p === member) {
-        await p.getByLabel('Main menu').click();
-        await p.getByText('Call by ID').click();
-      } else await p.getByLabel('Your name').fill('Guest');
+      if (p !== member) await p.getByLabel('Your name').fill('Guest');
       await p.getByLabel('Connect ID to call').fill(p === member ? '00000001' : '0000 0001');
       await p.getByText('Call', { exact: true }).click();
       await expect(p.getByText('Connected', { exact: true })).toBeVisible({ timeout: 12000 });

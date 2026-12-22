@@ -39,8 +39,8 @@ export function DirectCall({ user, disabled, start, guestDial, numberInput, name
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const id = target?.connectId ?? input.replace(/\s/g, '');
-  const validateLive = guest || invitation;
-  const blocked = disabled || pending || (validateLive && (!name.trim() || !validId(id) || id === user.connectId));
+  const inline = !guest && !invitation;
+  const blocked = disabled || pending || (!inline && !name.trim()) || !validId(id) || id === user.connectId;
   const queue = useRef(Promise.resolve());
   const saved = useRef(name);
   function save(value) {
@@ -82,7 +82,13 @@ export function DirectCall({ user, disabled, start, guestDial, numberInput, name
     finally { setPending(false); }
   }
 
-  return <Box component="form" onSubmit={event => { event.preventDefault(); dial(); }} sx={{ display: 'grid', gap: 2, textAlign: 'center', overflowWrap: 'anywhere' }}>
+  return <Box component="form" onSubmit={event => { event.preventDefault(); dial(); }} sx={{
+    display: 'grid', textAlign: 'center', overflowWrap: 'anywhere', gap: inline ? 1.5 : 2,
+    ...(inline && {
+      gridTemplateColumns: 'minmax(0, 1fr) auto', width: { xs: '100%', sm: 352 },
+      px: { xs: 2, sm: 3 }, pt: 2,
+    }),
+  }}>
     {target && <>
       <Avatar src={target.avatarUrl} sx={{ mx: 'auto', width: 72, height: 72 }}>{target.name[0]}</Avatar>
       <strong>{target.name}</strong>
@@ -93,15 +99,19 @@ export function DirectCall({ user, disabled, start, guestDial, numberInput, name
         slotProps={{ htmlInput: { maxLength: 60, readOnly: !guest } }}
         onChange={event => setName(event.target.value)} />}
       {!invitation && <TextField inputRef={numberInput} label="Connect ID to call" value={input}
+        size={inline ? 'small' : 'medium'}
         slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 24 } }}
-        onChange={event => setInput(event.target.value)} />}
+        onChange={event => {
+          setInput(event.target.value);
+          if (inline) setError('');
+        }} />}
       <Button type="submit" variant="contained" disableElevation disabled={blocked}
-        sx={validateLive ? {
+        sx={{
           transition: 'background-color 150ms ease, color 150ms ease',
           '&.Mui-disabled': { bgcolor: '#D8F1F0', color: '#71999B' },
-        } : undefined}>Call</Button>
+        }}>Call</Button>
     </>}
-    {error && <Box role="alert" sx={{ color: 'error.main' }}>{error}</Box>}
+    {error && <Box role="alert" sx={{ color: 'error.main', gridColumn: '1 / -1' }}>{error}</Box>}
     {invitation && <>
       <small>No sign-up required</small>
       <Button href="/">Back to Connect</Button>

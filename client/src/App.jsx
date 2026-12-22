@@ -160,13 +160,11 @@ export default function App() {
   const [profileOpen, setProfileOpen] = useState(false);
 
   const guest = user?.type === 'guest';
-  const [dialOpen, setDialOpen] = useState(false);
   useEffect(() => {
     if (!user || invitation || !new URLSearchParams(location.search).has('dial')) return;
     history.replaceState(null, '', '/');
-    if (guest) numberInput.current?.focus();
-    else setDialOpen(true);
-  }, [user, guest]);
+    numberInput.current?.focus();
+  }, [user]);
   const guestDial = useRef(null);
   const opening = useRef(null);
   useEffect(() => {
@@ -317,7 +315,7 @@ export default function App() {
   }
 
   const dial = { numberInput, user, disabled: !online || call.busy, guestDial,
-    start(peer) { setDialOpen(false); voiceRef.current?.start(peer); } };
+    start(peer) { voiceRef.current?.start(peer); } };
   if (user === undefined) return <main>Loading…</main>;
   if (!user) return <main><p role="alert">{error}</p><Button onClick={() => window.location.reload()}>Try again</Button></main>;
 
@@ -366,10 +364,9 @@ export default function App() {
                 <MenuItem disabled={switching} onClick={run(switchAccount)}><SyncIcon />{accountActions.canReturnToMyAccount ? 'Return to My Account' : 'Switch to Test User'}</MenuItem>}
               {personal && <Divider />}
               {personal && <MenuItem disabled={switching} onClick={run(logout)}><LogoutIcon />Sign out</MenuItem>}
-              {commands && <MenuItem disabled={call.busy} onClick={run(() => {
+              {commands && guest && <MenuItem disabled={call.busy} onClick={run(() => {
                 if (invitation) window.location.assign('/?dial=1');
-                else if (guest) requestAnimationFrame(() => numberInput.current?.focus());
-                else setDialOpen(true);
+                else requestAnimationFrame(() => numberInput.current?.focus());
               })}><CallOutlinedIcon />Call by ID</MenuItem>}
               {commands && !guest && <MenuItem disabled={!online} onClick={run(() => setAddContactOpen(true))}><PersonAddAltIcon />Add contact</MenuItem>}
               {commands && !guest && <MenuItem disabled={!online || revision === null} onClick={run(() => setCreateFolderOpen(true))}><CreateNewFolderOutlinedIcon />Create folder</MenuItem>}
@@ -412,13 +409,10 @@ export default function App() {
         </DialogContent>
         <DialogActions><Button onClick={() => setProfileOpen(false)}>Close</Button></DialogActions>
       </Dialog>
-      <main className="desktop">
+      <main className={!guest && !invitation ? 'desktop desktop-member' : 'desktop'}>
         {error && <p className="error" role="alert">{error}</p>}
         <audio ref={audioRef} autoPlay playsInline />
-        <Dialog open={dialOpen} onClose={() => setDialOpen(false)} maxWidth="xs" fullWidth>
-          <DialogTitle>Call by ID</DialogTitle>
-          <DialogContent><Box sx={{ pt: 1 }}><DirectCall {...dial} /></Box></DialogContent>
-        </Dialog>
+        {!guest && !invitation && <DirectCall {...dial} />}
         {invitation ? <Box sx={{ mx: 'auto', width: 'min(340px, 90%)', pt: '8vh' }}>
           <DirectCall {...dial} />
         </Box> : guest ? <GuestPanel dial={dial} user={user} notice={setPushNotice} authenticate={authenticate} onShare={sendInvitation} /> : <ContactDesktop contacts={contacts} folders={folders} missedCalls={missed.calls} revision={revision} onSnapshot={onSnapshot} online={online} callBusy={call.busy}

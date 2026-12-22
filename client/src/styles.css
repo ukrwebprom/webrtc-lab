@@ -29,6 +29,8 @@ p { color: #60646c; overflow-wrap: anywhere; }
   background: #fff;
 }
 .desktop-workspace { min-height: calc(100dvh - 49px); padding: 28px 24px; }
+.desktop-member { display: flex; flex-direction: column; }
+.desktop-member > .desktop-workspace { flex: 1; min-height: 0; }
 .desktop-icon.selected { background: #e2f5f6; border-radius: 6px; }
 .desktop-items { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(96px, 100%), 1fr)); gap: 20px 12px; min-height: 128px; margin: 0; padding: 0; list-style: none; }
 .desktop-item { position: relative; min-width: 0; height: 128px; }

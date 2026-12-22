@@ -14,6 +14,22 @@ for (const width of [320, 1280]) {
       await expect(header.getByRole('button')).toHaveCount(2);
       await expect(header).not.toContainText('Online');
       const buttons = header.getByRole('button');
+      const input = page.getByLabel('Connect ID to call');
+      const call = page.getByRole('button', { name: 'Call', exact: true });
+      await expect(call).toBeDisabled();
+      const field = await input.boundingBox();
+      const action = await call.boundingBox();
+      expect(action.x).toBeGreaterThanOrEqual(field.x + field.width);
+      expect(action.y).toBeCloseTo(field.y);
+      expect(action.x + action.width).toBe(width === 320 ? 304 : 328);
+      for (const number of ['0000 0001', '10000005']) {
+        await input.fill(number);
+        await expect(call).toBeEnabled();
+      }
+      for (const number of ['10000004', '00000002', '1234567', '123456789', '1234567a', '']) {
+        await input.fill(number);
+        await expect(call).toBeDisabled();
+      }
       for (const button of await buttons.all()) {
         const box = await button.boundingBox();
         expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
@@ -29,7 +45,8 @@ for (const width of [320, 1280]) {
       await page.getByRole('menuitem', { name: 'Copy Connect ID' }).click();
       expect(await page.evaluate(() => window.copied)).toBe('10000004');
       await open(1);
-      await expect(page.getByRole('menuitem')).toHaveCount(7);
+      await expect(page.getByRole('menuitem')).toHaveCount(6);
+      await expect(page.getByRole('menuitem', { name: 'Call by ID' })).toHaveCount(0);
       await page.keyboard.press('Escape');
       await expect(page.getByRole('menu')).toHaveCount(0);
     } finally { await context.close(); }

@@ -18,12 +18,10 @@ for (const from of [0, 4]) for (const to of [0, 5]) {
     const number = (await profile(receiver)).connectId;
     const caller = await open(browser, from);
     try {
-      if (from) {
-        await caller.getByLabel('Main menu').click();
-        await caller.getByText('Call by ID').click();
-      } else await caller.getByLabel('Your name').fill('Мария');
+      if (!from) await caller.getByLabel('Your name').fill('Мария');
       await caller.getByLabel('Connect ID to call').fill(number.slice(0,4) + ' ' + number.slice(4));
-      await caller.getByText('Call', { exact: true }).click();
+      if (from && to) await caller.getByLabel('Connect ID to call').press('Enter');
+      else await caller.getByText('Call', { exact: true }).click();
       if (!from) {
         await expect(receiver.getByText('Мария', { exact: true })).toBeVisible();
         await expect(receiver.getByText('Guest · ' + (await profile(caller)).connectId)).toBeVisible();
