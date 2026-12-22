@@ -223,7 +223,7 @@ export default function App() {
       setCall(next);
       if (next.busy) setCallNotice(null);
       else if (next.peer && next.message) setCallNotice({ id: ++noticeId.current, text: `${next.peer.name}: ${next.message}` });
-    }, new Ringtone());
+    }, new Ringtone(), new Ringtone(new Audio('/sounds/ringback.mp3')));
     voiceRef.current = voice;
     let reconnecting = false;
     const reconcile = (callId) => navigator.serviceWorker?.controller?.postMessage({ type: 'reconcile', callId });

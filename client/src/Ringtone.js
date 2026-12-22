@@ -1,4 +1,4 @@
-// One reusable audio element per call controller; never mixed with remote audio.
+// One reusable audio element per tone, separate from remote audio.
 export class Ringtone {
   constructor(audio = new Audio('/sounds/ringtone.mp3'), events = document) {
     this.audio = audio;
@@ -31,7 +31,7 @@ export class Ringtone {
         if (!this.active || Date.now() >= this.expiresAt) this.stop();
       }, () => {
         // Autoplay denial, interrupted loading or a missing file must not break calls.
-        // A later user gesture can retry while the incoming call still exists.
+        // A later user gesture can retry while the call is still ringing.
       }).finally(() => { if (this.pending === attempt) this.pending = null; });
     } catch { this.pending = null; }
   }

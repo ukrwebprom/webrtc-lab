@@ -39,17 +39,49 @@ function setup(t, getUserMedia) {
   const socket = new Socket();
   const audio = { play: async () => {}, pause() {}, srcObject: null };
   const ringtone = { playing: false, starts: 0, start() { this.playing = true; this.starts++; }, stop() { this.playing = false; }, dispose() { this.disposed = true; } };
+  const ringback = { ...ringtone };
   const voice = new VoiceCall(socket, audio, (state) => {
     assert.equal(ringtone.playing, isIncomingCall(state), 'dialog visibility and ringtone use the same incoming state');
-  }, ringtone);
+  }, ringtone, ringback);
   t.after(() => {
     voice.dispose();
     Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
     globalThis.RTCPeerConnection = oldPeer;
   });
   socket.receive('call:incoming', { callId: 'one', peer: { id: 'alice', name: 'Alice' } });
-  return { socket, voice, stream, track, peers, audio, ringtone };
+  return { socket, voice, stream, track, peers, audio, ringtone, ringback };
 }
+
+test('ringback requires delivery for the current outgoing call and stops before microphone access', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { voice, socket, ringback } = setup(t, () => new Promise(() => {}));
+  const ringing = callId => socket.receive('call:ringing', { callId, remaining: 500 });
+  ringing('one');
+  assert.equal(ringback.starts, 0);
+  voice.decline();
+  let previous = 'one';
+  for (const event of ['call:answering', 'call:accepted', 'timeout', 'cancel', 'call:ended', 'disconnect']) {
+    voice.start({ id: 'bob' });
+    const callId = voice.current.id;
+    const count = ringback.starts;
+    ringing(previous);
+    assert.equal(ringback.playing, false);
+    ringing(callId);
+    ringing(callId);
+    assert.equal(ringback.starts, count + 1);
+    assert.equal(ringback.playing, true);
+    if (event === 'timeout') t.mock.timers.tick(500);
+    else if (event === 'cancel') voice.finish();
+    else socket.receive(event, { callId, reason: 'declined' });
+    assert.equal(ringback.playing, false);
+    ringing(callId);
+    assert.equal(ringback.starts, count + 1);
+    voice.finish();
+    previous = callId;
+  }
+  voice.dispose();
+  assert.equal(ringback.disposed, true);
+});
 
 test('delayed and duplicate incoming events cannot restart the ringtone', t => {
   const { voice, socket, ringtone } = setup(t);
@@ -104,7 +136,7 @@ test('hangup during permission prompt stops the stream when it eventually arrive
   assert.equal(socket.sent.some(({ event }) => event === 'call:accept'), false);
 });
 
-test('incoming ringtone stops on decline, cancellation, disconnect and disposal; outgoing calls stay silent', (t) => {
+test('incoming ringtone stops on decline, cancellation, disconnect and disposal; outgoing calls never use it', (t) => {
   const { voice, socket, ringtone } = setup(t);
   socket.receive('call:incoming', { callId: 'duplicate', peer: { id: 'bob' } });
   assert.equal(ringtone.starts, 1);

@@ -81,12 +81,15 @@ test('push subscriptions persist, stay private, and are revoked per session on s
     assert.equal(messages.has(b.endpoint), true);
     await push.sendCall(call);
     const incoming = messages.get(a.endpoint);
+    const confirmations = [];
+    call.onPushClaim = received => confirmations.push(received.id);
     assert.equal(incoming.callId, call.id);
     await push.sendCall(call);
     assert.equal(messages.get(a.endpoint).deliveryId, incoming.deliveryId);
     assert.equal((await claim(first.token, incoming)).status, 200);
     assert.equal((await claim(first.token, incoming)).status, 410);
     assert.equal((await claim(other.token, incoming)).status, 410);
+    assert.deepEqual(confirmations, ['incoming']);
     call.phase = 'accepted';
     assert.equal((await claim(second.token, messages.get(b.endpoint))).status, 410);
     call.phase = 'ended';

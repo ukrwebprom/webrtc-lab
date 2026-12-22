@@ -116,7 +116,10 @@ export function createPush({ auth, publicKey = '', privateKey = '', subject = ''
       trace('push.ignored', item?.call?.id);
       return res.sendStatus(410);
     }
-    if (claim) item.claimed = true;
+    if (claim) {
+      item.claimed = true;
+      item.call.onPushClaim?.(item.call);
+    }
     trace(claim ? 'push.claim' : 'push.check', callId);
     res.json({ name: item.call.name, remaining: item.expiresAt - Date.now() });
   });

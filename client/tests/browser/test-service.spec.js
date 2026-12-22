@@ -25,6 +25,12 @@ test('test service authenticates, streams to guest and account, and ends indepen
     const stats = async () => (await member.request.get('/api/admin/statistics?period=all')).json();
     for (const p of [page, member]) {
       await p.addInitScript(() => {
+        const play = HTMLAudioElement.prototype.play;
+        window.ringbacks = [];
+        HTMLAudioElement.prototype.play = function () {
+          if (this.src.endsWith('/sounds/ringback.mp3')) window.ringbacks.push(this);
+          return play.call(this);
+        };
         const Native = window.RTCPeerConnection;
         window.RTCPeerConnection = class extends Native {
           constructor(...args) { super(...args); window.pc = this; }
@@ -40,6 +46,7 @@ test('test service authenticates, streams to guest and account, and ends indepen
       await p.getByText('Call', { exact: true }).click();
       await expect(p.getByText('Connected', { exact: true })).toBeVisible({ timeout: 12000 });
       await expect(p.locator('.call-panel')).toContainText('Connect Test Service');
+      expect(await p.evaluate(() => window.ringbacks.map(a => [a.paused, a.currentTime]))).toEqual([[true, 0]]);
       await p.waitForFunction(async () => [...(await window.pc.getStats()).values()]
         .some(s => s.type === 'inbound-rtp' && s.totalAudioEnergy > 0));
       expect(await p.evaluate(() => window.pc.getTransceivers()[0].currentDirection)).toBe('recvonly');

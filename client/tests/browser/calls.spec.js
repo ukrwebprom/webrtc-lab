@@ -41,10 +41,12 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     };
     window.testStreams = [];
     window.testRingtones = [];
+    window.testRingbacks = [];
     const NativeAudio = window.Audio;
     window.Audio = function (src) {
       const audio = new NativeAudio(src);
       if (src === '/sounds/ringtone.mp3') window.testRingtones.push(audio);
+      if (src === '/sounds/ringback.mp3') window.testRingbacks.push(audio);
       return audio;
     };
     const NativePeer = window.RTCPeerConnection;
@@ -53,6 +55,7 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     };
     const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = async (constraints) => {
+      if (window.holdMic) await new Promise(resolve => { window.releaseMic = resolve; });
       const stream = await getUserMedia(constraints);
       window.testStreams.push(stream);
       return stream;
@@ -88,9 +91,18 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     await expect.poll(() => bob.evaluate(() => window.testRingtones.some((audio) => !audio.paused && audio.currentTime > 0 && audio.loop))).toBe(true);
     expect(await alice.evaluate(() => window.testRingtones.every((audio) => audio.paused))).toBe(true);
     expect(await bob.evaluate(() => window.testRingtones.filter((audio) => !audio.paused).length)).toBe(1);
+    const silent = page => page.evaluate(() => window.testRingbacks.every(a => a.paused && a.currentTime === 0));
+    await expect.poll(() => alice.evaluate(() => window.testRingbacks.filter(a => a.loop && !a.paused && a.currentTime > 0).length)).toBe(1);
+    expect(await silent(bob)).toBe(true);
     await callContact(charlie, 'Bob');
     await expect(charlie.getByText('This user is already on a call.')).toBeVisible();
+    expect(await silent(charlie)).toBe(true);
+    await bob.evaluate(() => { window.holdMic = true; });
     await bob.getByRole('button', { name: 'Accept', exact: true }).click();
+    await bob.waitForFunction(() => !!window.releaseMic);
+    await expect.poll(() => silent(alice)).toBe(true);
+    expect(await alice.evaluate(() => window.testPeers.length)).toBe(0);
+    await bob.evaluate(() => { window.holdMic = false; window.releaseMic(); });
     await expect(incoming).not.toBeVisible();
     await bob.getByRole('dialog', { name: 'Add contact', exact: true }).getByRole('button', { name: 'Cancel' }).click();
     await bob.getByRole('button', { name: /Desktop/ }).click();
@@ -137,10 +149,12 @@ test('two-way audio, mute, hangup, decline, busy and peer disconnect', async ({ 
     await bob.getByRole('button', { name: 'Decline', exact: true }).click();
     await expect(incoming).not.toBeVisible();
     await expect(alice.getByText('Call declined.')).toBeVisible();
+    expect(await silent(alice)).toBe(true);
     expect(await bob.evaluate(() => window.testRingtones.every((audio) => audio.paused && audio.currentTime === 0))).toBe(true);
     await callContact(alice, 'Bob');
     await expect(bob.getByRole('button', { name: 'Accept', exact: true })).toBeVisible();
     await alice.getByRole('button', { name: 'Hang up', exact: true }).click();
+    expect(await silent(alice)).toBe(true);
     await expect(incoming).not.toBeVisible();
     await expect.poll(() => bob.evaluate(() => window.testRingtones.every((audio) => audio.paused && audio.currentTime === 0))).toBe(true);
     await callContact(bob, 'Alice');

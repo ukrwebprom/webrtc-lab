@@ -37,7 +37,10 @@ test('pending call survives closed browser, routes per device, and only first an
   phone.emit('call:visibility', false);
   deliveries.length = 0;
   start('mixed');
+  assert.equal(events.some(e => e.callId === 'mixed' && e.event === 'call:ringing'), false);
   desktop.emit('call:check', { callId: 'mixed' }, remaining => assert.ok(remaining > 0));
+  desktop.emit('call:check', { callId: 'mixed' }, () => {});
+  assert.deepEqual(events.filter(e => e.event === 'call:ringing').map(e => e.id), ['caller']);
   t.mock.timers.tick(30001);
   assert.deepEqual(deliveries, [['mixed', 'phone']]);
   assert.deepEqual(missed, ['mixed']);

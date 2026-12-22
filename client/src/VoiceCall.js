@@ -48,11 +48,12 @@ async function reportAudio(call, connected, socket) {
 
 // One controller per Socket.IO connection, independent of React renders.
 export class VoiceCall {
-  constructor(socket, audio, onChange, ringtone = null) {
+  constructor(socket, audio, onChange, ringtone = null, ringback = null) {
     this.socket = socket;
     this.audio = audio;
     this.onChange = onChange;
     this.ringtone = ringtone;
+    this.ringback = ringback;
     this.state = { ...idleCall };
     this.current = null;
     this.seen = new Set();
@@ -80,9 +81,24 @@ export class VoiceCall {
           this.begin(callId, peer, true, ms);
         });
       },
+      'call:ringing': ({ callId, remaining }) => {
+        const call = this.current;
+        if (!socket.connected || !call || call.id !== callId || call.incoming || call.accepted ||
+            call.ringbackClosed || call.ringbackTimer || !Number.isFinite(remaining)) return;
+        const now = Date.now();
+        const until = Math.min(call.expiresAt, now + remaining);
+        if (until <= now) return;
+        this.ringback?.start(until);
+        call.ringbackTimer = setTimeout(() => this.stopRingback(call), until - now);
+      },
+      'call:answering': ({ callId }) => {
+        const call = this.current;
+        if (call?.id === callId && !call.incoming) this.stopRingback(call);
+      },
       'call:accepted': ({ callId }) => {
         const call = this.current;
         if (call?.id === callId && !call.incoming && !call.accepted) {
+          this.stopRingback(call);
           call.accepted = true;
           call.setupAt = Date.now();
           this.update({ status: 'Connecting' });
@@ -276,10 +292,18 @@ export class VoiceCall {
     this.finish(message);
   }
 
+  stopRingback(call) {
+    if (call !== this.current || call.ringbackClosed) return;
+    call.ringbackClosed = true;
+    clearTimeout(call.ringbackTimer);
+    this.ringback?.stop();
+  }
+
   finish(message, notify = true) {
     this.ringtone?.stop();
     const call = this.current;
     if (!call) return;
+    if (!call.incoming) this.stopRingback(call);
     console.info('call.finish', call.id);
     reportAudio(call, false);
     this.current = null;
@@ -305,6 +329,7 @@ export class VoiceCall {
     this.checking = null;
     this.finish();
     this.ringtone?.dispose();
+    this.ringback?.dispose();
     for (const [event, handler] of Object.entries(this.handlers)) this.socket.off(event, handler);
   }
 }

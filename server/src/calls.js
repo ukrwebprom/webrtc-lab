@@ -13,6 +13,12 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
   const log = (event, callId, reason) => console.info(JSON.stringify({ event, callId, reason, at: Date.now() }));
   const visible = new Map();
   const byUser = new Map();
+  function confirmDelivery(call) {
+    const remaining = call.expiresAt - Date.now();
+    if (call.phase !== 'ringing' || call.delivered || remaining <= 0) return;
+    call.delivered = true;
+    io.to(call.caller).emit('call:ringing', { callId: call.id, remaining });
+  }
   function release(id) {
     busy.delete(id);
     activeCalls.delete(sessions.get(id));
@@ -117,6 +123,7 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
       if (remaining) {
         call.confirmed.add(socket.id);
         call.foreground.add(sessions.get(socket.id));
+        confirmDelivery(call);
       }
       reply(remaining);
     });
@@ -163,6 +170,8 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
           tests.add(call);
           call.offers.add(bot.id);
           bot.emit('call:incoming', { callId });
+          // The service accepts immediately, without the browser's call:check.
+          confirmDelivery(call);
           return;
         }
         if (!target || target.id === callerUserId) return reject('invalid');
@@ -188,6 +197,7 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
         return reject('busy');
       }
       const call = { id: callId, caller: socket.id, targetId, offers: new Set(), confirmed: new Set(),
+        onPushClaim: confirmDelivery,
         foreground: new Set(), name: caller.name, phase: 'ringing', callerUserId, calleeUserId, createdAt: now, expiresAt: now + 30000 };
       reserve(call);
       statistics?.call('start', call);
@@ -198,6 +208,7 @@ export function registerCalls(io, users, missed, activeCalls = new Set(), recipi
       if (!call || !call.offers.has(socket.id) || call.phase !== 'ringing') return;
       if (Date.now() >= call.expiresAt) return end(call, 'timeout');
       call.phase = 'answering';
+      io.to(call.caller).emit('call:answering', { callId });
       statistics?.call('accept', call);
       call.callee = socket.id;
       for (const id of call.offers) {
